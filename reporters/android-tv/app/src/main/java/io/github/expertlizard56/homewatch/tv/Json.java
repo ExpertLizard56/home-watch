@@ -48,4 +48,14 @@ final class Json {
         }
         return out.append('}').toString();
     }
+
+    /** [["name",1.5],...] from {name, share} pairs, as the other reporters send the busiest programs. */
+    static String procs(java.util.List<Object[]> procs) {
+        StringBuilder out = new StringBuilder("[");
+        for (Object[] p : procs) {
+            if (out.length() > 1) out.append(',');
+            out.append('[').append(str((String) p[0])).append(',').append(p[1]).append(']');
+        }
+        return out.append(']').toString();
+    }
 }

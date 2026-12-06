@@ -19,8 +19,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 /**
- * The app's one screen: where to send the reports (the hub), what this box is called there, system access, and how
- * the last report went. Everything the app does is set here; Setup does the same from a computer.
+ * The app's one screen: where to send the reports (the hub), what this box is called there, system access (the box's
+ * own ADB, or root on a rooted box), and how the last report went. Everything the app does is set here; Setup does the same from a computer.
  */
 public class MainActivity extends Activity {
 
@@ -68,6 +68,14 @@ public class MainActivity extends Activity {
                 if (ok) send();
             }).start();
         }));
+        buttons.addView(button("Allow root", v -> {
+            access.setText("Asking for root... answer the root app's question on the screen with Grant (or Allow).");
+            new Thread(() -> {
+                boolean ok = Root.allowed(getApplicationContext());
+                main.post(this::showAccess);
+                if (ok) send();
+            }).start();
+        }));
         page.addView(buttons);
 
         page.addView(label("System access"));
@@ -98,8 +106,11 @@ public class MainActivity extends Activity {
     }
 
     private void showAccess() {
-        access.setText(SelfAdb.knownAllowed(this)
-                ? "Allowed: CPU and temperature are in the reports."
+        access.setText(Root.knownAllowed(this)
+                ? "Root: CPU, load, temperature, storage reads and writes and the busiest programs are in the reports."
+                : SelfAdb.knownAllowed(this)
+                ? "Allowed: CPU, load, temperature and the busiest programs are in the reports (rooted boxes: Allow root "
+                        + "adds the temperature sensors and storage reads and writes)."
                 : "Not allowed: reports go without CPU and temperature, and may miss while the box sleeps. Needs "
                         + "network debugging on (Settings > System > Developer options).");
     }

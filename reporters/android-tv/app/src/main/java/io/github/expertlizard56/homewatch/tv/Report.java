@@ -13,14 +13,20 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * The box's report to Home Watch, like the other reporters (README, Reporters): CPU ticks, memory, swap, temperature,
- * storage, network bytes and uptime, as raw counters the hub works the amounts out from. The CPU counters and the
- * temperature need the system shell (SelfAdb), and the same call lets the app use the network for a minute while the
- * box is in deep sleep; until system access is allowed on the screen, the report goes without those. When StreamBox Keeper is
+ * The box's report to Home Watch, like the other reporters (README, Reporters): CPU ticks, load, memory, swap,
+ * temperature, storage space and bytes read and written, network bytes, uptime and the busiest programs, as raw counters
+ * the hub works the amounts out from, and whether the storage still takes writes. The CPU, load, temperature and
+ * programs need root (Root) or the system shell (SelfAdb; no storage counters, a coarser temperature), and the same call
+ * lets the app use the network for a minute while the box is in deep sleep; until one is allowed on the screen, the
+ * report goes without those. When StreamBox Keeper is
  * installed, what its screen shows goes in the notes (its version, last cleanup, restart and app update, the TV
  * remote), and a TV remote problem goes in the problems.
  */
@@ -56,19 +62,19 @@ final class Report {
 
     static String build(Context context) throws Exception {
         Map<String, Number> metrics = new LinkedHashMap<>();
-        long[] ticks = null;
-        // Only once allowed from the screen: unasked, the box's question would come up behind whatever is on, and
-        // while it waits there the button's own question can't come up.
-        if (SelfAdb.knownAllowed(context)) try {
-            String out = SelfAdb.shell(context, "cmd deviceidle tempwhitelist -d 60000 " + context.getPackageName()
-                    + " >/dev/null 2>&1; head -1 /proc/stat; dumpsys thermalservice | grep -m1 -o 'mValue=[0-9.]*'");
-            for (String line : out.split("\n")) {
-                line = line.trim();
-                if (line.startsWith("cpu ")) ticks = cpuTicks(line);
-                else if (line.startsWith("mValue=")) metrics.put("temp", Double.parseDouble(line.substring(7)));
+        Map<String, Number> counters = new LinkedHashMap<>();
+        Map<String, String> problems = new LinkedHashMap<>();
+        Readings r = system(context);
+        long[] ticks = r == null ? null : r.ticks;
+        List<Object[]> procs = new ArrayList<>();
+        if (r != null) {
+            if (r.load != null) metrics.put("load", r.load);
+            if (r.temp != null) metrics.put("temp", r.temp);
+            if (r.diskRead >= 0) {
+                counters.put("disk_read_bytes", r.diskRead);
+                counters.put("disk_write_bytes", r.diskWrite);
             }
-        } catch (Exception e) {
-            Log.w(TAG, "report without CPU and temperature: " + e);
+            if (ticks != null && !r.procs.isEmpty()) procs = procShare(context, r, ticks[0]);
         }
         long memTotal = 0, memAvail = 0, swapTotal = 0, swapFree = 0;
         for (String line : Files.readAllLines(new File("/proc/meminfo").toPath())) {
@@ -90,22 +96,70 @@ final class Report {
         metrics.put("disk_used_pct", Math.round(1000 * (1 - free / size)) / 10.0);
         metrics.put("disk_free_gb", Math.round(free / 1e8) / 10.0);
         metrics.put("uptime_h", Math.round(SystemClock.elapsedRealtime() / 360000.0) / 10.0);
-        Map<String, Number> counters = new LinkedHashMap<>();
         counters.put("net_rx_bytes", android.net.TrafficStats.getTotalRxBytes());
         counters.put("net_tx_bytes", android.net.TrafficStats.getTotalTxBytes());
+        if (!takesWrites(context)) problems.put("drive-write", "The box's storage is refusing writes. It may be failing");
         Map<String, String> notes = new LinkedHashMap<>();
-        Map<String, String> problems = new LinkedHashMap<>();
         boxKeeper(boxKeeperStatus(context), notes, problems);
-        return body(Settings.machine(context), Settings.name(context), ticks, metrics, counters, problems, notes);
+        return body(Settings.machine(context), Settings.name(context), ticks, metrics, counters, procs, problems, notes);
+    }
+
+    /**
+     * The system-side readings: through root when it was allowed (everything), else through the box's own ADB when
+     * that was allowed (no temperature sensors or storage counters, the thermal service's temperature instead), else
+     * none. Both only once allowed from the screen: unasked, their questions would come up over whatever is on.
+     */
+    static Readings system(Context context) {
+        String command = String.format(Locale.ROOT, Readings.COMMAND, context.getPackageName());
+        if (Root.knownAllowed(context)) try {
+            return Readings.parse(Root.shell(command));
+        } catch (Exception e) {
+            Log.w(TAG, "root didn't answer: " + e.getMessage());
+            // Refused now (taken away in the root app, or unrooted): stop asking until the button is pressed again.
+            if (e.getMessage() != null && e.getMessage().startsWith("su refused")) Root.lost(context);
+        }
+        if (SelfAdb.knownAllowed(context)) try {
+            return Readings.parse(SelfAdb.shell(context, command));
+        } catch (Exception e) {
+            Log.w(TAG, "report without CPU and temperature: " + e);
+        }
+        return null;
+    }
+
+    /** Each program's share of the CPU since the last report, and keeps this report's numbers for the next one. */
+    private static List<Object[]> procShare(Context context, Readings r, long total) {
+        File snap = new File(context.getFilesDir(), "procs.snap");
+        Map<String, Object[]> before = new HashMap<>();
+        long totalBefore = 0;
+        try {
+            if (snap.exists()) totalBefore = Readings.fromSnapshot(
+                    new String(Files.readAllBytes(snap.toPath()), StandardCharsets.UTF_8), before);
+            Files.write(snap.toPath(), Readings.snapshot(r.procs, total).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "process snapshot: " + e);
+        }
+        return Readings.share(r.procs, total, before, totalBefore);
+    }
+
+    /** Whether the box's storage still takes a small write, like the Linux reporter's drive check. */
+    static boolean takesWrites(Context context) {
+        File probe = new File(context.getCacheDir(), ".homewatch");
+        try {
+            Files.write(probe.toPath(), "ok".getBytes(StandardCharsets.UTF_8));
+            return probe.delete();
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** The report's JSON. */
     static String body(String machine, String name, long[] ticks, Map<String, Number> metrics,
-            Map<String, Number> counters, Map<String, String> problems, Map<String, String> notes) {
+            Map<String, Number> counters, List<Object[]> procs, Map<String, String> problems, Map<String, String> notes) {
         return "{\"machine\":" + Json.str(machine) + ",\"name\":" + Json.str(name) + ",\"kind\":\"android\""
                 + (ticks == null ? "" : ",\"cpu_ticks\":[" + ticks[0] + "," + ticks[1] + "]")
                 + ",\"metrics\":" + Json.numbers(metrics)
                 + ",\"counters\":" + Json.numbers(counters)
+                + (procs.isEmpty() ? "" : ",\"procs\":" + Json.procs(procs))
                 + ",\"problems\":" + Json.strings(problems)
                 + ",\"notes\":" + Json.strings(notes) + "}";
     }

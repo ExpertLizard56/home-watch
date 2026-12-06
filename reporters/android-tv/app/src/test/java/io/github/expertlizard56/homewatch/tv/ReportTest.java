@@ -69,8 +69,70 @@ public class ReportTest {
         Map<String, Number> metrics = new LinkedHashMap<>();
         metrics.put("mem", 41.5);
         String json = Report.body("bedroom", "Bedroom", new long[] {10, 4}, metrics, new LinkedHashMap<>(),
-                new LinkedHashMap<>(), new LinkedHashMap<>());
+                new java.util.ArrayList<>(), new LinkedHashMap<>(), new LinkedHashMap<>());
         assertEquals("{\"machine\":\"bedroom\",\"name\":\"Bedroom\",\"kind\":\"android\",\"cpu_ticks\":[10,4],"
                 + "\"metrics\":{\"mem\":41.5},\"counters\":{},\"problems\":{},\"notes\":{}}", json);
+    }
+
+    @Test
+    public void bodyWithProcs() {
+        java.util.List<Object[]> procs = new java.util.ArrayList<>();
+        procs.add(new Object[] {"com.stremio.one", 12.5});
+        String json = Report.body("b", "B", null, new LinkedHashMap<>(), new LinkedHashMap<>(), procs,
+                new LinkedHashMap<>(), new LinkedHashMap<>());
+        assertTrue(json, json.contains(",\"procs\":[[\"com.stremio.one\",12.5]],"));
+    }
+
+    @Test
+    public void readingsAsRoot() {
+        String out = "cpu  100 0 50 800 50 0 0 0 0 0\n"
+                + "load 1.10\n"
+                + "tz 36400\ntz \ntz 41250\n"
+                + "mValue=35.0\n"
+                + "disk  179       0 mmcblk0 45815 15346 3066606 126193 29060 2194 1377912 78920 0 67984 208336\n"
+                + "name 1 init\nname 2 [kthreadd]\nname 900 com.stremio.one\n"
+                + "1 (init) S 0 1 1 0 -1 4194560 0 0 0 0 30 20 0 0 20 0 1 0 1\n"
+                + "2 (kthreadd) S 0 0 0 0 -1 2129984 0 0 0 0 0 1 0 0 20 0 1 0 1\n"
+                + "900 (tremio.one) S 1 1 1 0 -1 0 0 0 0 0 400 100 0 0 20 0 1 0 1\n";
+        Readings r = Readings.parse(out);
+        assertArrayEquals(new long[] {1000, 850}, r.ticks);
+        assertEquals(1.10, r.load, 1e-9);
+        assertEquals(41.3, r.temp, 1e-9);
+        assertEquals(3066606L * 512, r.diskRead);
+        assertEquals(1377912L * 512, r.diskWrite);
+        assertEquals(50L, r.procs.get("1")[0]);
+        assertEquals("kthreadd", r.procs.get("2")[1]);
+        assertEquals("com.stremio.one", r.procs.get("900")[1]);
+    }
+
+    @Test
+    public void readingsAsShell() {
+        Readings r = Readings.parse("cpu  1 2 3 4 5 6 7\nload 0.5\ntz \nmValue=36.0\ngrep: /proc/diskstats: Permission denied\n");
+        assertEquals(36.0, r.temp, 1e-9);
+        assertEquals(-1, r.diskRead);
+        assertTrue(r.procs.isEmpty());
+    }
+
+    @Test
+    public void procShare() {
+        Map<String, Object[]> before = new java.util.HashMap<>();
+        before.put("1", new Object[] {50L, "init"});
+        before.put("900", new Object[] {500L, "com.stremio.one"});
+        Map<String, Object[]> now = new java.util.HashMap<>();
+        now.put("1", new Object[] {60L, "init"});
+        now.put("900", new Object[] {700L, "com.stremio.one"});
+        now.put("901", new Object[] {40L, "new.app"});
+        java.util.List<Object[]> share = Readings.share(now, 2000, before, 1000);
+        assertEquals("com.stremio.one", share.get(0)[0]);
+        assertEquals(20.0, share.get(0)[1]);
+        assertEquals("new.app", share.get(1)[0]);
+        assertEquals(4.0, share.get(1)[1]);
+        assertEquals(1.0, share.get(2)[1]);
+        assertTrue(Readings.share(now, 2000, before, 0).isEmpty());
+
+        Map<String, Object[]> back = new java.util.HashMap<>();
+        assertEquals(2000, Readings.fromSnapshot(Readings.snapshot(now, 2000), back));
+        assertEquals(700L, back.get("900")[0]);
+        assertEquals("com.stremio.one", back.get("900")[1]);
     }
 }

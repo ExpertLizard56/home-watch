@@ -35,9 +35,12 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   yet, and never over one that is already there.
 - `reporters/` — what the other machines run: `pc.ps1` (Windows), `homewatch.sh` (Linux and OpenWrt/busybox) and
   `android-tv/`, Home Watch Reporter, the app for TV boxes (Gradle, Java, no AndroidX; package `io.github.expertlizard56.homewatch.tv`).
-  `Report` builds the same JSON as the scripts (CPU ticks and temperature through `SelfAdb`, the box's own ADB, only once
-  the person allowed it on the screen: unasked, the box's question comes up behind whatever is on and blocks the
-  button's), plus StreamBox Keeper's status (its read-only provider `content://io.github.expertlizard56.streamingboxkeeper.status`,
+  `Report` builds the same JSON as the scripts: `Readings.COMMAND` (CPU ticks, load, temperature, whole-drive bytes
+  read/written, every process's CPU time; `Readings` parses it and works out the busiest programs from a snapshot in
+  the app's files) runs through `Root` (su, on a rooted box: everything) or else `SelfAdb`, the box's own ADB (no
+  sensors or drive counters; thermal service temperature), each only once the person allowed it on the screen
+  (Allow root / Allow system access, or Setup `--ez root true`): unasked, the question comes up over whatever is on.
+  Plus a `drive-write` problem (cache dir refuses a write), StreamBox Keeper's status (its read-only provider `content://io.github.expertlizard56.streamingboxkeeper.status`,
   rows `name`/`value`) as notes and a `tv-remote` problem; `Alarm` every 5 minutes with `setExactAndAllowWhileIdle`;
   `Start` after boot and updates; `Setup` (DUMP-protected broadcast) sets it over adb; `MainActivity` is the one screen.
   Checks: `./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug` in that folder (lint stops on any error).
