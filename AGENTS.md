@@ -33,7 +33,8 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   Dockerfile's `HEALTHCHECK` (`GET /health` on 8790) is how Home Assistant's watchdog restarts a hung add-on. `settings.example.json` and
   `monitors.json` are generic examples; `services.py` copies `monitors.json` into a data folder that has no check list
   yet, and never over one that is already there.
-- `reporters/` — what the other machines run: `pc.ps1` (Windows), `homewatch.sh` (Linux and OpenWrt/busybox) and
+- `reporters/` — what the other machines run: `pc.ps1` (Windows), `homewatch.sh` (Linux and OpenWrt/busybox; the router
+  and APs run its Rust port, `code\Router Tools` homewatch, since Nov 29: same JSON, keep the two in step) and
   `android-tv/`, Home Watch Reporter, the app for TV boxes (Gradle, Java, no AndroidX; package `io.github.expertlizard56.homewatch.tv`).
   `Report` builds the same JSON as the scripts: `Readings.COMMAND` (CPU ticks, load, temperature, whole-drive bytes
   read/written, every process's CPU time; `Readings` parses it and works out the busiest programs from a snapshot in
@@ -48,6 +49,10 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   separate. Released as a GitHub release tagged `tv-<version>` with the APK attached; boxes with StreamBox Keeper
   update it from this repo's newest release (it's one of StreamBox Keeper's known apps), so that release must be
   the newest one, with only that one APK.
+  `android-phone/`, the same app for phones (package `io.github.expertlizard56.homewatch.phone`, kind "phone"): no SelfAdb or
+  Box Keeper; `Report.battery` adds metrics battery/charging/temp (battery temperature), a "Battery" note in words and a
+  `battery-low` problem (15% or under, unplugged); asks for ACCESS_LOCAL_NETWORK on Android 17+. Same checks; not released
+  on GitHub yet (a phone release must not become the newest release while boxes update from it).
 - Root files: `README.md`, `LICENSE`, `repository.yaml` (makes this repo addable as an add-on repository), `ruff.toml`
   (the Python lint rules) and `lefthook.yml` (the checks that run on commit).
 
