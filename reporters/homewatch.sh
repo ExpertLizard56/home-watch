@@ -26,14 +26,17 @@ procs=$(cat /proc/[0-9]*/stat 2>/dev/null | awk -v total="$total" -v snap="$SNAP
     if (!o || !c) next
     pid = substr($0, 1, o - 2); name = substr($0, o + 1, c - o - 1); gsub(/["\\]/, "", name)
     split(substr($0, c + 2), f, " "); t = f[12] + f[13]; now[pid] = t; nm[pid] = name }
-  END { printf "%s\n", total > snap
-        for (pid in now) printf "%s %s %s\n", pid, now[pid], nm[pid] > snap
+  END { # Into snap.new, renamed below: busybox awk cannot write the file it read (it was only ever written once).
+        new = snap ".new"; printf "%s\n", total > new
+        for (pid in now) printf "%s %s %s\n", pid, now[pid], nm[pid] > new
+        close(new)
         if (!pt || total <= pt) exit
         for (pid in now) { d = (pid in prev && pname[pid] == nm[pid]) ? now[pid] - prev[pid] : now[pid]
                            if (d > 0) use[nm[pid]] += d; else if (!(nm[pid] in use)) use[nm[pid]] += 0 }
         n = 0; for (k in use) { n++; key[n] = k }
         for (i = 2; i <= n; i++) { k = key[i]; for (j = i - 1; j > 0 && use[key[j]] < use[k]; j--) key[j + 1] = key[j]; key[j + 1] = k }
         for (i = 1; i <= n; i++) printf "%s[\"%s\",%.1f]", (i > 1 ? "," : ""), key[i], 100 * use[key[i]] / (total - pt) }')
+mv -f "$SNAP.new" "$SNAP" 2>/dev/null
 up=$(awk '{printf "%.1f", $1/3600}' /proc/uptime)
 
 # Hottest sensor (CPU or board), in C.
