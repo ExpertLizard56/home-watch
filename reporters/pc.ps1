@@ -156,6 +156,43 @@ if (Test-Path $checksFile) {
     }
 }
 
+# Which programs wrote: each process's bytes written (WriteTransferCount, which counts every write it made: files,
+# and also pipes and the network) against the last report's snapshot in "writers.txt", one "pid|start|name|bytes"
+# line per process. A process started since the snapshot counts in full; one that started and ended between two
+# reports is never seen (Windows keeps no readable record of it without a trace left running). The top 10 programs
+# over 1 MB, by name, go to the hub. No snapshot yet (the first run) = nothing sent, as everything since boot would
+# count. -Dry keeps its own snapshot in the temp folder, so a test run doesn't take amounts from the real reports.
+$writers = @()
+$snapFile = if ($Dry) { Join-Path $env:TEMP 'home-watch-writers-dry.txt' } else { Join-Path $local 'writers.txt' }
+try {
+    $before = @{}
+    $first = -not (Test-Path $snapFile)
+    if (-not $first) {
+        foreach ($line in [IO.File]::ReadAllLines($snapFile)) {
+            $f = $line.Split('|')
+            if ($f.Count -eq 4) { $before["$($f[0])|$($f[1])"] = [double]$f[3] }
+        }
+    }
+    $byName = @{}; $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($p in Get-CimInstance Win32_Process -Property ProcessId, Name, CreationDate, WriteTransferCount) {
+        $start = if ($p.CreationDate) { $p.CreationDate.Ticks } else { 0 }
+        $key = "$($p.ProcessId)|$start"
+        $bytes = [double]$p.WriteTransferCount
+        $name = $p.Name -replace '\.exe$', '' -replace '\|', ''
+        $lines.Add("$key|$name|$bytes")
+        $was = $before[$key]
+        $grew = if ($null -eq $was) { $bytes } elseif ($bytes -ge $was) { $bytes - $was } else { 0 }
+        if ($grew -gt 0) { $byName[$name] = [double]$byName[$name] + $grew }
+    }
+    $tmp = "$snapFile.tmp"
+    [IO.File]::WriteAllLines($tmp, $lines)
+    Move-Item -Force $tmp $snapFile
+    if (-not $first) {
+        $writers = @($byName.GetEnumerator() | Where-Object { $_.Value -gt 1e6 } | Sort-Object Value -Descending |
+            Select-Object -First 10 | ForEach-Object { , @($_.Key, [math]::Round($_.Value / 1e6, 1)) })
+    }
+} catch { }
+
 $report = [ordered]@{
     machine = 'pc'; name = 'This PC'; kind = 'windows'
     cpu_ticks = @(($kernel + $user), $idle)
@@ -165,6 +202,7 @@ $report = [ordered]@{
         net_rx_bytes = [double]($net | Where-Object Property -eq 'ReceivedBytes').Sum
         net_tx_bytes = [double]($net | Where-Object Property -eq 'SentBytes').Sum
     }
+    writers = $writers
     problems = $problems
 }
 $json = $report | ConvertTo-Json -Depth 4 -Compress
