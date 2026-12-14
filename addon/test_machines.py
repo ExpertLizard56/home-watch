@@ -23,6 +23,7 @@ os.environ['HOME_WATCH_DATA'] = DATA
 import history  # noqa: E402  (after the temporary data folder is set)
 import trail  # noqa: E402
 import watch  # noqa: E402
+import writers  # noqa: E402
 
 
 class Helpers(unittest.TestCase):
@@ -36,6 +37,8 @@ class Helpers(unittest.TestCase):
         watch.LOG_FILE = os.path.join(self.folder, 'log.txt')
         history.HISTORY = os.path.join(self.folder, 'history')
         trail.PROGRAMS = os.path.join(self.folder, 'programs')
+        trail.WRITERS = os.path.join(self.folder, 'writers')
+        watch.writes_seen.clear()
         trail.LOGS = os.path.join(self.folder, 'logs')
         watch.state.clear()
         watch.state.update({'machines': {}, 'sent': {}, 'raw': {}})
@@ -352,8 +355,6 @@ class Api(Helpers):
         self.assertNotIn('nas', watch.state['machines'])
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 
@@ -383,3 +384,101 @@ class WritesJump(unittest.TestCase):
     def test_too_little_history_says_nothing(self):
         with mock.patch.object(history, 'read', return_value=self.rows([10000] * 2, 90000)):
             self.assertIsNone(history.writes_jump('pc', 20))
+
+
+class WriterChecks(Helpers):
+    """Which programs wrote: the writes alert names them and says why (a download or installs show on the page only),
+    and a program writing far over its own usual for two days running is an alert of its own."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = time.time()
+        watch.state['machines']['pc'] = {'name': 'PC', 'last': self.now - 60, 'metrics': {}, 'problems': {}, 'kind': 'windows'}
+
+    def history(self, per_day_mb, today_mb, came_in_mb=0):
+        """Nine days of reports, 288 a day: today and then per_day_mb back, each day's writes spread evenly."""
+        out = []
+        for d, (mb, rx) in enumerate([(today_mb, came_in_mb)] + [(mb, 0) for mb in per_day_mb]):
+            out += [(self.now - d * 86400 - i * 300, {'disk_write_mb': mb / 288, 'net_rx_mb': rx / 288}) for i in range(288)]
+        return sorted(out)
+
+    def writer_rows(self, days):
+        """days[i] = {program: MB} for the 24 h i days back, spread over its hours; every day also has a little from
+        explorer, so each day counts as one the PC sent writers in."""
+        out = []
+        for i, progs in enumerate(days):
+            for h in range(24):
+                t = self.now - i * 86400 - h * 3600 - 3600
+                out += [(t, name, mb / 24) for name, mb in {'explorer': 24, **progs}.items()]
+        return out
+
+    def problems(self, usual_mb, today_mb, days, came_in_mb=0):
+        watch.writes_seen.clear()   # worked out once an hour: start afresh each time
+        with mock.patch.object(history, 'read', return_value=self.history([usual_mb] * 8, today_mb, came_in_mb)), \
+                mock.patch.object(writers, 'rows', return_value=self.writer_rows(days)):
+            return watch.current_problems()
+
+    def test_the_writes_alert_names_the_top_writers(self):
+        got = self.problems(10000, 60000, [{'backup': 40000, 'chrome': 5000}] + [{}] * 8)
+        msg = got['pc-writes'][1]
+        self.assertIn('Wrote 60 GB', msg)
+        self.assertIn('Most from: backup 40 GB, chrome 5.0 GB, explorer 24 MB.', msg)
+        self.assertFalse([k for k in got if k.startswith('pc-writer-')])    # one heavy day only: no runaway alert
+        self.assertEqual(watch.machine_report('pc')['writers_day'][0], ['backup', 40000.0])
+
+    def test_a_download_shows_on_the_page_only(self):
+        got = self.problems(10000, 60000, [{'steam': 50000}] + [{}] * 8, came_in_mb=50000)
+        self.assertNotIn('pc-writes', got)
+        self.assertIn('mostly a download (50 GB came in)', watch.machine_report('pc')['hub_notes']['Drive writes'])
+
+    def test_installs_and_updates_show_on_the_page_only(self):
+        got = self.problems(10000, 60000, [{'msiexec': 25000, 'TiWorker': 10000, 'vs_setup': 5000}] + [{}] * 8)
+        self.assertNotIn('pc-writes', got)
+        note = watch.machine_report('pc')['hub_notes']['Drive writes']
+        self.assertIn('mostly installs and updates', note)
+        self.assertIn('Most from: msiexec 25 GB, TiWorker 10 GB, vs_setup 5.0 GB.', note)
+
+    def test_a_program_far_over_its_usual_two_days_running_is_an_alert(self):
+        days = [{'indexer': 15000}, {'indexer': 15000}] + [{'indexer': 500}] * 7
+        got = self.problems(20000, 25000, days)
+        self.assertNotIn('pc-writes', got)
+        self.assertEqual(got['pc-writer-indexer'][1], 'indexer has written about 15 GB a day for 2 days, about 30x its usual. '
+                                                      'If it keeps on, check or roll back what changed.')
+
+    def test_one_heavy_day_of_a_program_is_not(self):
+        days = [{'indexer': 15000}, {'indexer': 500}] + [{'indexer': 500}] * 7
+        self.assertFalse([k for k in self.problems(20000, 25000, days) if k.startswith('pc-writer-')])
+
+    def test_an_installer_writing_two_days_running_is_not(self):
+        days = [{'setup': 15000, 'msiexec': 15000}] * 2 + [{}] * 7
+        self.assertFalse([k for k in self.problems(20000, 35000, days) if k.startswith('pc-writer-')])
+
+    def test_a_new_program_needs_the_floor_both_days(self):
+        got = self.problems(20000, 25000, [{'newthing': 12000}] * 2 + [{}] * 7)
+        self.assertIn('and it is new here', got['pc-writer-newthing'][1])
+        got = self.problems(20000, 25000, [{'newthing': 12000}, {'newthing': 8000}] + [{}] * 7)
+        self.assertNotIn('pc-writer-newthing', got)
+
+    def test_installer_names_match_without_case_or_exe(self):
+        for name in ('msiexec', 'MsiExec.exe', 'TrustedInstaller', 'TiWorker', 'setup', 'vs_setup', 'install_driver',
+                     'NVIDIA Installer', 'GoogleUpdater', 'MoUsoCoreWorker', 'wuauclt', 'winget'):
+            self.assertTrue(writers.is_installer(name), name)
+        for name in ('chrome', 'steam', 'explorer', 'svchost'):
+            self.assertFalse(writers.is_installer(name), name)
+
+    def test_reports_add_up_per_hour_and_a_closed_hour_is_kept(self):
+        hour = writers.hour_of(self.now)
+        with mock.patch.object(watch.time, 'time', return_value=hour - 600):
+            watch.take_report({'machine': 'pc', 'kind': 'windows', 'writers': [['msiexec.exe', 100], ['chrome', 5], ['bad']]})
+            watch.take_report({'machine': 'pc', 'kind': 'windows', 'writers': [['msiexec', 50]]})
+        with mock.patch.object(watch.time, 'time', return_value=hour + 60):
+            watch.take_report({'machine': 'pc', 'kind': 'windows', 'writers': [['chrome', 7]]})
+        got = sorted(writers.rows('pc', 1, hour + 60, watch.state['writers']['pc']))
+        self.assertEqual(got, [(hour - 3600, 'chrome', 5.0), (hour - 3600, 'msiexec', 150.0), (hour, 'chrome', 7.0)])
+        self.assertTrue(watch.forget_machine('pc'))
+        self.assertEqual(self.names(trail.WRITERS), [])
+        self.assertNotIn('pc', watch.state.get('writers', {}))
+
+
+if __name__ == '__main__':
+    unittest.main()

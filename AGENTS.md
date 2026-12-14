@@ -25,6 +25,8 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   event and per-check CSVs, beats.json, uptime/bars/outages, the push codes and self-heal.
 - `parts.py` — part health: polls other apps' own part lists (settings.json `part_health`) every round and sends one
   notice when a part turns broken and one when it works again (`test_parts.py` fakes the app and its failure).
+- `writers.py` — which programs wrote to a Windows PC's drives: the report's `writers`, added up per program per hour,
+  the day's top writers for the page, the writes alert's names and likely cause, and the runaway-program check.
 - `trail.py` — the busiest programs every Linux report carries, the syslog lines machines send in, and the range the
   page's Logs section downloads (a `.log` for one machine, a `.zip` of one each for several).
 - `page.html` — the page: one file, plain SVG, no libraries. Five views (everything, one machine, one check, the checks
@@ -63,7 +65,8 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
 A reporter posts JSON to `POST /report` on port 8790 (host networking), every 5 minutes:
 
 ```
-{machine, name, kind, metrics:{...}, counters:{...}, cpu_ticks:[total, idle], procs:[[name, %], ...], problems:{key: msg},
+{machine, name, kind, metrics:{...}, counters:{...}, cpu_ticks:[total, idle], procs:[[name, %], ...],
+ writers:[[program, MB], ...], problems:{key: msg},
  notes:{label: text}, hold_heal:{app: why}}
 ```
 
@@ -91,6 +94,8 @@ Everything lives in `/share/home-watch` (`HOME_WATCH_DATA` moves it), as plain f
 - `beats.json` — the page's bars, Uptime Kuma's heartbeat bar: each check's last 100 results ([time, state, detail,
   ms]; up, pending = failed with retries left (yellow), down, off), written with the checks file every 5 minutes.
 - `programs/<machine> <year-month>.csv` — programs at 1% of the CPU or more, per report, 12 months.
+- `writers/<machine> <year-month>.csv` — a Windows PC's bytes written per program per hour (time, program, mb), 12
+  months; the open hour is in `state.json` (`writers`) until a report in the next hour closes it.
 - `logs/<machine> <year-month>.log` — the syslog lines a machine sent in, 3 months.
 - `state.json` — the live state; written at every check and on SIGTERM, so an update or restart loses no report.
 - `parts.json` — part health's last answer per app and part (broken, reason), so a restart sends nothing twice.
@@ -282,6 +287,10 @@ Who checks what, and why:
 - **The reporter** checks what only it can see: on Windows, drive health, any drive under 10% free, disk errors in
   Windows' own log in the last 2 hours and any error the drive itself couldn't correct or a drive warning about itself (an NVMe drive's own health log, else
   Windows' reliability counters); on Linux, space and a drive that refuses a write. Those arrive as `problems`.
+  The PC reporter also sends `writers`: the top 10 programs over 1 MB by bytes written since its last report (each
+  process's WriteTransferCount against a `pid|start|name|bytes` snapshot, `writers.txt` in its folder; a process new
+  since the snapshot counts in full; no snapshot = nothing sent). A process that starts and ends between two reports is
+  never seen: Windows' Kernel-Process stop event carries its write total, but only to a trace session left running.
   The PC reporter also checks the house's must-be-running list, `checks.json` (README; never in this repo, it's
   the house's own), as `down-<name>` problems, and an unreadable list as `checks-file`.
 - **The hub's own report** (`pi.py`) checks the card it lives on: under 5 GB free, kernel card messages since boot
@@ -295,6 +304,15 @@ Who checks what, and why:
   generic disk-space check — which it skips for `kind` `pi` and `windows`, since those two check their own drives
   properly — and, for `windows` machines, the same day's-writes test as the card's (`WRITES_GB` 20 GB and 3x,
   worked out hourly), as `<machine>-writes`. A house's own updater can act on it (roll back recent updates).
+  The alert names the day's top 3 writers ("Most from: ...") and a likely cause (`writers.look`): when what came in
+  over the network (`net_rx`) is 60%+ of what was written it is "mostly a download", when installer/updater programs
+  (`writers.INSTALLERS`, the one list: msiexec, TrustedInstaller, TiWorker, setup/install/updater names, winget...)
+  wrote 50%+ it is "mostly installs and updates". Those two are expected, so they are not a phone alert: the hub puts
+  them in the machine's `hub_notes` (`{label: text}`, shown with the report's notes on its page, never an alert).
+  Anything else stays a phone alert. Separately, a program (installers left out) over 10 GB and over 3x its own usual
+  day in each of the last two 24 h is `<machine>-writer-<program>`; its usual is the median of its whole days in the 7
+  before those two (whole = 200+ reports and the PC sent writers that day). With under 3 such days it is judged only
+  if it is new (the PC sent writers before and it was never among them): usual 0, so the 10 GB floor both days.
 - **The service checks** check everything outside: see above.
 
 ## Try a change locally
@@ -331,6 +349,8 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
   the Logs section's range cut and its `.log` / `.zip`; `test_machines` for the Machines screen's validation, save (the
   name, the limits, every other key kept, a blank limit meaning the default), move and forget (its settings entry,
   history, programs, logs and state dropped), a broken settings file left alone, and the same ingress-only rule;
+`test_machines` also covers the writers (the writes alert's names, a download and installs on the page only, a runaway
+  program over two days, one heavy day, an installer, a new program, the hourly CSV and Forget);
   `test_services` for the checks' ids (the upgrade, history and codes moving to the id, a rename, a duplicate id, a
   second start changing nothing), for a machine check with and without a `host` (its three states, retries, and the
   ping time as its response time), for a note check (up, `bad_text` winning over `good_text`, a missing note, a stale

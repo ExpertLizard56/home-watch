@@ -184,7 +184,10 @@ Running it as `SYSTEM` means no password is stored, and it is what lets the scri
 as a normal user those two numbers stay empty and everything else still works. It reports as machine `pc`, name
 `This PC`; edit those two lines in
 the script if you want another name. It also does the PC's own drive checks: drive health, any drive under 10% free,
-disk errors in Windows' log and errors the drive itself couldn't correct. `powershell -File pc.ps1 -Dry` prints what it would send instead of sending it. If the
+disk errors in Windows' log and errors the drive itself couldn't correct. Each report also says which programs wrote
+the most since the last one (top 10 over 1 MB, from each process's bytes written; it keeps a small snapshot,
+`writers.txt`, next to `checks.json`): the PC's page shows the day's top writers, an alert for a day of heavy writing names
+them, and a program that keeps writing far more than usual gets an alert of its own. `powershell -File pc.ps1 -Dry` prints what it would send instead of sending it. If the
 hub stops taking reports for 30 minutes, the PC shows a Windows notice of its own.
 
 **Things that must be running.** Put a `checks.json` in `%LOCALAPPDATA%\Home watch\` of the account the task runs

@@ -7,7 +7,8 @@ stuck busy for days and then hang, and the restart that fixes it takes the log t
   /share/home-watch/logs/<machine> <year-month>.log; cron's line for every job it starts and access points' Wi-Fi
   steering chatter are left out. The page's Logs section downloads them again - one .log for one machine, a .zip with
   one .log per machine for several - cut only by each line's own time, never to a line count.
-Programs kept 12 months, logs 3.
+- Writers: a Windows PC's programs by bytes written, per hour, in /share/home-watch/writers (writers.py).
+Programs and writers kept 12 months, logs 3.
 """
 
 import csv
@@ -23,9 +24,10 @@ from datetime import datetime, timedelta
 from history import DATA
 
 PROGRAMS = f'{DATA}/programs'
+WRITERS = f'{DATA}/writers'   # a Windows PC's bytes written per program per hour (writers.py)
 LOGS = f'{DATA}/logs'
 LOG_PORT = 5514
-KEEP = {PROGRAMS: 12, LOGS: 3}
+KEEP = {PROGRAMS: 12, WRITERS: 12, LOGS: 3}
 NOISE = ('cmd /usr/bin/', 'cmd /usr/local/bin/',  # crond's "USER root pid N cmd ..." for every job, every minute
          'BEACON-REQ-TX-STATUS', 'BEACON-RESP-RX', 'Unexpected Link measurement report')  # access points' chatter, ~1 MB a day
 # The hub's own log (watch.py's LOG_FILE) is offered next to the machines'. Its id has a dot, which machine_id() never
@@ -235,8 +237,8 @@ def download(names, days=0, now=None):
 
 
 def drop(machine):
-    """Remove everything kept for a machine - its programs and its logs, every month (the Machines screen's Forget)."""
-    for folder in (PROGRAMS, LOGS):
+    """Remove everything kept for a machine - its programs, writers and logs, every month (the Machines screen's Forget)."""
+    for folder in (PROGRAMS, WRITERS, LOGS):
         for path in glob.glob(f"{folder}/{glob.escape(machine)} *.*"):
             os.remove(path)
 

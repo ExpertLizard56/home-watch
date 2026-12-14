@@ -6,7 +6,7 @@ phones (at most once a day per problem), and serves the page (the Home Assistant
 
 The parts: watch.py (this: reports, checks, alerts, the web door), history.py (the CSV history), pi.py (the hub's own
 report), services.py (the service checks), parts.py (other apps' own part lists), trail.py (each machine's busiest
-programs and the logs machines send), page.html (the page).
+programs and the logs machines send), writers.py (which programs wrote to a Windows PC's drives), page.html (the page).
 
 GET /health answers the Supervisor's watchdog (config.yaml's `watchdog`): 200 "ok" while the service-check loop is
 going round, 503 with a short reason when it has stopped, so Home Assistant restarts an add-on that hangs, not only one
@@ -38,6 +38,7 @@ import parts
 import pi
 import services
 import trail
+import writers
 
 DATA = history.DATA
 STATE_FILE = f'{DATA}/state.json'
@@ -71,7 +72,7 @@ DRIVE_HOT_FOR = 900  # seconds over drive_temp before it's a problem (a big copy
 DEFAULT_NETWORKS = ('10.', '127.', '192.168.', *(f'172.{n}.' for n in range(16, 32)), '172.30.32.')
 
 lock = threading.Lock()
-writes_seen = {}         # machine id -> (when worked out, history.writes_jump's answer)
+writes_seen = {}         # machine id -> (when worked out, writers.look's answer, with history.writes_jump's in it)
 state = {'machines': {}, 'sent': {}, 'raw': {}}
 options = {}
 order = []               # machine ids in the order settings.json lists them, which is the order the page shows
@@ -385,6 +386,7 @@ def forget_machine(mid, note=None):
     with lock:
         state['machines'].pop(mid, None)
         state['raw'].pop(mid, None)
+        state.get('writers', {}).pop(mid, None)
         for key in [k for k in state['sent'] if k.startswith(f'{mid}-')]:
             state['sent'].pop(key)
         for key in [k for k in (state.get('problems') or {}) if k.startswith(f'{mid}-')]:
@@ -413,8 +415,8 @@ def clean_notes(raw):
 
 
 def take_report(rep):
-    """A report: {machine, name, kind, metrics:{...}, counters:{...}, cpu_ticks:[total, idle], problems:{key: message},
-    notes:{label: text}, hold_heal:{app: why}}."""
+    """A report: {machine, name, kind, metrics:{...}, counters:{...}, cpu_ticks:[total, idle], procs:[[name, %], ...],
+    writers:[[program, MB], ...], problems:{key: message}, notes:{label: text}, hold_heal:{app: why}}."""
     machine = machine_id(rep.get('machine'))
     if not machine:
         raise ValueError('no machine')
@@ -451,6 +453,9 @@ def take_report(rep):
         procs = trail.clean_procs(rep.get('procs'))
         if procs:
             m['procs'] = procs
+        wrote, closed = writers.clean(rep.get('writers')), None
+        if wrote:
+            closed = writers.add(state.setdefault('writers', {}).setdefault(machine, {}), now, wrote)
         busy = limit_for(machine, 'cpu_busy')
         if busy and (metrics.get('cpu') or 0) >= busy:
             m.setdefault('cpu_high_since', now)
@@ -467,6 +472,8 @@ def take_report(rep):
     history.write(machine, now, metrics)
     if procs:
         trail.write_procs(machine, now, procs)
+    if closed:
+        writers.write(machine, *closed)
 
 
 def machine_report(machine):
@@ -478,21 +485,32 @@ def machine_report(machine):
 # ---- checks and alerts --------------------------------------------------------------------------------------------
 
 def writes_jumps(now):
-    """A Windows machine's last day of writes against its usual day, worked out once an hour (history.writes_jump)."""
+    """A Windows machine's writes, worked out once an hour: its last day against its usual day (history.writes_jump)
+    and which programs wrote (writers.look: the top ten for the page, the jump's likely cause, runaway programs)."""
     with lock:
         pcs = [mid for mid, m in state['machines'].items() if m.get('kind') == 'windows']
     out = {}
     for mid in pcs:
-        when, jump = writes_seen.get(mid, (0, None))
+        when, seen = writes_seen.get(mid, (0, None))
         if now - when >= WRITES_EVERY:
             try:
                 jump = history.writes_jump(mid, WRITES_GB)
+                with lock:
+                    buf = dict(state.get('writers', {}).get(mid) or {})
+                seen = writers.look(mid, now, buf, jump)
             except Exception as e:
                 note(f"writes check for {mid} failed: {e!r}")
-                jump = None
-            writes_seen[mid] = (now, jump)
-        if jump:
-            out[mid] = jump
+                seen = None
+            writes_seen[mid] = (now, seen)
+            with lock:
+                m = state['machines'].get(mid)
+                if m is not None:
+                    if seen and seen['top']:
+                        m['writers_day'] = seen['top']
+                    else:
+                        m.pop('writers_day', None)
+        if seen:
+            out[mid] = seen
     return out
 
 
@@ -526,10 +544,22 @@ def current_problems():
             if since and now - since >= DRIVE_HOT_FOR:
                 out[f'{machine}-drive-hot'] = (name, (f"Drive is running hot: {mt.get('drive_temp', 0):.0f} C for "
                                                       f"{(now - since) / 60:.0f} minutes"))
-            if machine in jumps:
-                gb, times = jumps[machine]
-                out[f'{machine}-writes'] = (name, (f"Wrote {gb:.0f} GB to its drives in the last day, about {times:.0f}x the "
-                                                   "usual. Something is writing a lot (a new update or driver?)"))
+            seen = jumps.get(machine) or {}
+            # A day of writes far over the usual: a phone alert naming the top programs, unless it was a download or
+            # installs and updates (expected), which only show on the machine's page, as a note from the hub.
+            hub_notes = {}
+            if seen.get('writes'):
+                msg, page_only = seen['writes']
+                if page_only:
+                    hub_notes['Drive writes'] = msg
+                else:
+                    out[f'{machine}-writes'] = (name, msg)
+            for program, msg in (seen.get('runaways') or {}).items():
+                out[f'{machine}-writer-{machine_id(program) or "program"}'] = (name, msg)
+            if hub_notes:
+                m['hub_notes'] = hub_notes
+            else:
+                m.pop('hub_notes', None)
             wear = mt.get('drive_wear')
             if wear is not None and wear >= limit_for(machine, 'drive_wear'):
                 out[f'{machine}-drive-wear'] = (name, f"Drive says {wear:.0f}% of its life is used. Plan a replacement.")

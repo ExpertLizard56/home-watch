@@ -125,12 +125,14 @@ pre.log { margin:0; font:12px/1.45 ui-monospace, Consolas, monospace; white-spac
   <div id="dproblems" class="problems none"></div>
   <div class="when" id="dwhen" style="margin:-8px 0 12px"></div>
   <div id="facts" class="facts panel"></div>
-  <div id="dnoteswrap" hidden><h2 class="sec">From the device</h2>
+  <div id="dnoteswrap" hidden><h2 class="sec">Notes</h2>
     <div class="panel" id="dnotes"></div></div>
   <div id="dsvcwrap"><h2 class="sec">Checks on this device</h2><div class="panel" id="dsvc"></div>
     <h2 class="sec">Outages, last 30 days</h2><div class="panel" id="dout"></div></div>
   <div id="dprocwrap"><h2 class="sec">Programs <span class="when" style="font-weight:normal">(share of the CPU over the last 5 minutes)</span></h2>
     <div class="panel scroll"><table class="out procs" id="dproc"></table></div></div>
+  <div id="dwritewrap" hidden><h2 class="sec">Wrote most <span class="when" style="font-weight:normal">(to its drives, last 24 hours)</span></h2>
+    <div class="panel"><table class="out procs" id="dwrite"></table></div></div>
   <div id="dlogwrap" hidden><h2 class="sec">Log <span class="when" style="font-weight:normal">(newest at the bottom)</span></h2>
     <div class="panel scroll" id="dlogbox"><pre class="log" id="dlog"></pre></div></div>
   <div class="split"><h2>Graphs</h2>
@@ -926,7 +928,7 @@ function device(id) {
   $('dproblems').innerHTML = lines.length ? lines.join('') : 'Nothing wrong here.';
   $('dwhen').textContent = 'Last report ' + ago(status.now - m.last) + ', up ' + upFor(x.uptime_h);
   $('facts').innerHTML = FACTS.filter(([k]) => x[k] != null).map(([k, label, u]) => '<div>' + esc(label) + '<b>' + fmt(x[k], u) + '</b></div>').join('');
-  const notes = Object.entries(m.notes || {});
+  const notes = Object.entries(Object.assign({}, m.notes || {}, m.hub_notes || {}));
   $('dnoteswrap').hidden = !notes.length;
   $('dnotes').innerHTML = notes.map(([label, text]) => '<div><b>' + esc(label) + ':</b> ' + esc(text) + '</div>').join('');
   $('dsvcwrap').hidden = !mine.length;
@@ -935,6 +937,10 @@ function device(id) {
   const procs = m.procs || [];
   $('dprocwrap').hidden = !procs.length;
   $('dproc').innerHTML = procs.map(([p, v]) => '<tr><td>' + esc(p) + '</td><td>' + v.toFixed(1) + '%</td></tr>').join('');
+  const wrote = m.writers_day || [];
+  $('dwritewrap').hidden = !wrote.length;
+  $('dwrite').innerHTML = wrote.map(([p, mb]) => '<tr><td>' + esc(p) + '</td><td>' +
+    (mb >= 10000 ? (mb / 1000).toFixed(0) + ' GB' : mb >= 100 ? (mb / 1000).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB') + '</td></tr>').join('');
   deviceLog(id);
   charts(['device', id], 'api/history?machine=' + encodeURIComponent(id), CHARTS, 'charts');
 }
