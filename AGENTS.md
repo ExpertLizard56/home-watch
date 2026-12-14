@@ -42,7 +42,7 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   sensors or drive counters; thermal service temperature), each only once the person allowed it on the screen
   (Allow root / Allow system access, or Setup `--ez root true`): unasked, the question comes up over whatever is on.
   Plus a `drive-write` problem (cache dir refuses a write), StreamBox Keeper's status (its read-only provider `content://io.github.expertlizard56.streamingboxkeeper.status`,
-  rows `name`/`value`) as notes and a `tv-remote` problem; `Alarm` every 5 minutes with `setExactAndAllowWhileIdle`;
+  rows `name`/`value`) as notes and a `tv-remote` problem; with root, a "Thread" note (`ThreadNet`, from `cmd thread_network ot-ctl`: router state, direct link to the leader, border routing; ends "border routing on" when all is well, which Home Watch's note checks look for; no note on a box without Thread); `Alarm` every 5 minutes with `setExactAndAllowWhileIdle`;
   `Start` after boot and updates; `Setup` (DUMP-protected broadcast) sets it over adb; `MainActivity` is the one screen.
   Checks: `./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug` in that folder (lint stops on any error).
   Its own `versionCode`/`versionName` in `app/build.gradle`, bumped for each APK released; the add-on's version is

@@ -28,7 +28,8 @@ import java.util.Map;
  * lets the app use the network for a minute while the box is in deep sleep; until one is allowed on the screen, the
  * report goes without those. When StreamBox Keeper is
  * installed, what its screen shows goes in the notes (its version, last cleanup, restart and app update, the TV
- * remote), and a TV remote problem goes in the problems.
+ * remote), and a TV remote problem goes in the problems. On a box with Thread, the "Thread" note says how its border
+ * router is doing (ThreadNet).
  */
 final class Report {
 
@@ -101,6 +102,8 @@ final class Report {
         if (!takesWrites(context)) problems.put("drive-write", "The box's storage is refusing writes. It may be failing");
         Map<String, String> notes = new LinkedHashMap<>();
         boxKeeper(boxKeeperStatus(context), notes, problems);
+        String thread = ThreadNet.note(context);
+        if (thread != null) notes.put(ThreadNet.LABEL, thread);
         return body(Settings.machine(context), Settings.name(context), ticks, metrics, counters, procs, problems, notes);
     }
 
