@@ -289,8 +289,12 @@ Who checks what, and why:
   Windows' reliability counters); on Linux, space and a drive that refuses a write. Those arrive as `problems`.
   The PC reporter also sends `writers`: the top 10 programs over 1 MB by bytes written since its last report (each
   process's WriteTransferCount against a `pid|start|name|bytes` snapshot, `writers.txt` in its folder; a process new
-  since the snapshot counts in full; no snapshot = nothing sent). A process that starts and ends between two reports is
-  never seen: Windows' Kernel-Process stop event carries its write total, but only to a trace session left running.
+  since the snapshot counts in full; no snapshot = nothing sent). A process that ended between two reports (a compiler,
+  say) comes from a trace session left running, `HomeWatchPrograms` (Windows' Kernel-Process start and end events; the
+  end event carries the write total): each report takes the snapshot, then stops the session, starts it again and reads
+  its `programs.etl` (64 MB circular, deleted once read), and `Get-EndedWrites` (plain objects in, name -> bytes out, so
+  it can be tried without administrator rights) takes off what a snapshot already counted. Without administrator rights
+  only the snapshots count, silently. `-Dry` never touches the session.
   The PC reporter also checks the house's must-be-running list, `checks.json` (README; never in this repo, it's
   the house's own), as `down-<name>` problems, and an unreadable list as `checks-file`.
 - **The hub's own report** (`pi.py`) checks the card it lives on: under 5 GB free, kernel card messages since boot

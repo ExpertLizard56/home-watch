@@ -187,7 +187,15 @@ the script if you want another name. It also does the PC's own drive checks: dri
 disk errors in Windows' log and errors the drive itself couldn't correct. Each report also says which programs wrote
 the most since the last one (top 10 over 1 MB, from each process's bytes written; it keeps a small snapshot,
 `writers.txt`, next to `checks.json`): the PC's page shows the day's top writers, an alert for a day of heavy writing names
-them, and a program that keeps writing far more than usual gets an alert of its own. `powershell -File pc.ps1 -Dry` prints what it would send instead of sending it. If the
+them, and a program that keeps writing far more than usual gets an alert of its own.
+
+To count programs that ended between two reports too, such as compilers, the script keeps a small Windows trace running,
+called `HomeWatchPrograms`. It records program starts and ends in `programs.etl`, next to `writers.txt`, never more than
+64 MB; each report reads it and starts it afresh. It needs administrator rights (`SYSTEM` has them): without them those
+programs are left out and everything else still works. `logman stop HomeWatchPrograms -ets` stops it; the next report
+starts it again, so remove the scheduled task first to stop it for good.
+
+`powershell -File pc.ps1 -Dry` prints what it would send instead of sending it. If the
 hub stops taking reports for 30 minutes, the PC shows a Windows notice of its own.
 
 **Things that must be running.** Put a `checks.json` in `%LOCALAPPDATA%\Home watch\` of the account the task runs

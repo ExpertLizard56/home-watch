@@ -158,19 +158,103 @@ if (Test-Path $checksFile) {
 
 # Which programs wrote: each process's bytes written (WriteTransferCount, which counts every write it made: files,
 # and also pipes and the network) against the last report's snapshot in "writers.txt", one "pid|start|name|bytes"
-# line per process. A process started since the snapshot counts in full; one that started and ended between two
-# reports is never seen (Windows keeps no readable record of it without a trace left running). The top 10 programs
-# over 1 MB, by name, go to the hub. No snapshot yet (the first run) = nothing sent, as everything since boot would
-# count. -Dry keeps its own snapshot in the temp folder, so a test run doesn't take amounts from the real reports.
+# line per process. A process started since the snapshot counts in full. The top 10 programs over 1 MB, by name, go to
+# the hub. No snapshot yet (the first run) = nothing sent, as everything since boot would count. -Dry keeps its own
+# snapshot in the temp folder, so a test run doesn't take amounts from the real reports.
+# A process that ended since the last report is in no snapshot now (a compiler, say, may never have been in one), so a
+# small Windows trace session, "HomeWatchPrograms", stays running between reports and records program starts and ends;
+# the end event carries the process's write total. Each report stops it, starts it again at once and reads what it
+# recorded (programs.etl next to writers.txt, at most 64 MB, the oldest events dropped first). It needs administrator
+# rights; without them only the snapshots count. -Dry never touches it. To stop it: logman stop HomeWatchPrograms -ets
+
+# Name -> bytes the ended processes wrote that no report has counted yet: each one's total, less its bytes in the
+# snapshot just taken ($Now), else in the last report's ($Was). Events ($Ended: Id, Created, Bytes, Name; $Started: Id,
+# Created, Name) have UTC times, snapshots (Id, Start, Name, Bytes) local ticks. Windows reuses process ids, so the same
+# process means the same id and a start within a second. An end event's name is cut short, so it is the last choice.
+function Get-EndedWrites($Ended, $Started, $Now, $Was) {
+    $index = {
+        param($list)
+        $byId = @{}
+        foreach ($x in $list) {
+            if (-not $byId.ContainsKey([long]$x.Id)) { $byId[[long]$x.Id] = New-Object System.Collections.ArrayList }
+            [void]$byId[[long]$x.Id].Add($x)
+        }
+        $byId
+    }
+    $find = {
+        param($byId, $id, $start)
+        $best = $null; $gap = [TimeSpan]::TicksPerSecond + 1
+        foreach ($x in $byId[[long]$id]) {
+            $ticks = if ($null -ne $x.Start) { [long]$x.Start } else { $x.Created.ToLocalTime().Ticks }
+            $off = [math]::Abs($ticks - $start)
+            if ($off -lt $gap) { $best = $x; $gap = $off }
+        }
+        $best
+    }
+    $nowById = & $index $Now; $wasById = & $index $Was; $startedById = & $index $Started
+    $sums = @{}
+    foreach ($e in $Ended) {
+        $start = $e.Created.ToLocalTime().Ticks
+        $seen = & $find $nowById $e.Id $start
+        if (-not $seen) { $seen = & $find $wasById $e.Id $start }
+        $grew = [double]$e.Bytes
+        if ($seen) { $grew -= [double]$seen.Bytes }
+        if ($grew -le 0) { continue }
+        $name = if ($seen) { $seen.Name } else {
+            $own = & $find $startedById $e.Id $start
+            if ($own -and $own.Name) { ($own.Name -split '\\')[-1] } else { $e.Name }
+        }
+        $name = $name -replace '\.exe$', '' -replace '\|', ''
+        $sums[$name] = [double]$sums[$name] + $grew
+    }
+    $sums
+}
+
+# The trace's start (1) and end (2) events, for Get-EndedWrites. Fields go by name: their positions differ between
+# Windows versions.
+function Read-ProgramEvents($Path) {
+    $ended = New-Object System.Collections.ArrayList; $started = New-Object System.Collections.ArrayList
+    Get-WinEvent -FilterHashtable @{ Path = $Path; Id = 1, 2 } -Oldest -ErrorAction SilentlyContinue | ForEach-Object {
+        $f = @{}
+        foreach ($d in ([xml]$_.ToXml()).Event.EventData.Data) { $f[$d.Name] = $d.'#text' }
+        if (-not $f.ProcessID -or -not $f.CreateTime) { return }
+        $e = @{ Id = [long]$f.ProcessID; Name = "$($f.ImageName)"
+                Created = [Xml.XmlConvert]::ToDateTime($f.CreateTime, [Xml.XmlDateTimeSerializationMode]::Utc) }
+        if ($_.Id -eq 1) { [void]$started.Add($e) }
+        elseif ($null -ne $f.WriteTransferKiloBytes) { $e.Bytes = [double]$f.WriteTransferKiloBytes * 1024; [void]$ended.Add($e) }
+    }
+    @{ Ended = $ended; Started = $started }
+}
+
+# Stops the trace, starts it again and returns the file it had recorded, or nothing if it wasn't running (the first run,
+# a restart, no administrator rights): a file left from before is then deleted unread.
+function Restart-ProgramTrace($Folder) {
+    $logman = Join-Path $env:SystemRoot 'System32\logman.exe'
+    $file = Join-Path $Folder 'programs.etl'; $read = Join-Path $Folder 'programs-read.etl'
+    Remove-Item $read -Force -ErrorAction SilentlyContinue
+    & $logman stop HomeWatchPrograms -ets *> $null
+    $ran = $LASTEXITCODE -eq 0
+    # Some systems add a number to the name (programs_000001.etl).
+    $files = @(Get-ChildItem $Folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^programs(_\d+)?\.etl$' } |
+        Sort-Object LastWriteTime -Descending)
+    if ($ran -and $files.Count) { Move-Item $files[0].FullName $read -Force -ErrorAction SilentlyContinue }
+    $files | Remove-Item -Force -ErrorAction SilentlyContinue
+    & $logman start HomeWatchPrograms -p Microsoft-Windows-Kernel-Process '0x10' 4 -o $file -mode Circular -max 64 -ets *> $null
+    if (Test-Path $read) { $read }
+}
+
 $writers = @()
 $snapFile = if ($Dry) { Join-Path $env:TEMP 'home-watch-writers-dry.txt' } else { Join-Path $local 'writers.txt' }
 try {
     $before = @{}
+    $was = New-Object System.Collections.ArrayList; $now = New-Object System.Collections.ArrayList
     $first = -not (Test-Path $snapFile)
     if (-not $first) {
         foreach ($line in [IO.File]::ReadAllLines($snapFile)) {
             $f = $line.Split('|')
-            if ($f.Count -eq 4) { $before["$($f[0])|$($f[1])"] = [double]$f[3] }
+            if ($f.Count -ne 4) { continue }
+            $before["$($f[0])|$($f[1])"] = [double]$f[3]
+            [void]$was.Add(@{ Id = [long]$f[0]; Start = [long]$f[1]; Name = $f[2]; Bytes = [double]$f[3] })
         }
     }
     $byName = @{}; $lines = New-Object System.Collections.Generic.List[string]
@@ -180,13 +264,26 @@ try {
         $bytes = [double]$p.WriteTransferCount
         $name = $p.Name -replace '\.exe$', '' -replace '\|', ''
         $lines.Add("$key|$name|$bytes")
-        $was = $before[$key]
-        $grew = if ($null -eq $was) { $bytes } elseif ($bytes -ge $was) { $bytes - $was } else { 0 }
+        [void]$now.Add(@{ Id = [long]$p.ProcessId; Start = [long]$start; Name = $name; Bytes = $bytes })
+        $old = $before[$key]
+        $grew = if ($null -eq $old) { $bytes } elseif ($bytes -ge $old) { $bytes - $old } else { 0 }
         if ($grew -gt 0) { $byName[$name] = [double]$byName[$name] + $grew }
     }
     $tmp = "$snapFile.tmp"
     [IO.File]::WriteAllLines($tmp, $lines)
     Move-Item -Force $tmp $snapFile
+    if (-not $Dry) {
+        # After the snapshot, so a process that ends in between is in both and nothing is missed.
+        $trace = $null
+        try {
+            $trace = Restart-ProgramTrace $local
+            if ($trace -and -not $first) {
+                $events = Read-ProgramEvents $trace
+                $extra = Get-EndedWrites $events.Ended $events.Started $now $was
+                foreach ($name in $extra.Keys) { $byName[$name] = [double]$byName[$name] + $extra[$name] }
+            }
+        } catch { } finally { if ($trace) { Remove-Item $trace -Force -ErrorAction SilentlyContinue } }
+    }
     if (-not $first) {
         $writers = @($byName.GetEnumerator() | Where-Object { $_.Value -gt 1e6 } | Sort-Object Value -Descending |
             Select-Object -First 10 | ForEach-Object { , @($_.Key, [math]::Round($_.Value / 1e6, 1)) })
