@@ -426,6 +426,13 @@ class WriterChecks(Helpers):
         self.assertFalse([k for k in got if k.startswith('pc-writer-')])    # one heavy day only: no runaway alert
         self.assertEqual(watch.machine_report('pc')['writers_day'][0], ['backup', 40000.0])
 
+    def test_other_machines_get_a_plain_writes_alert(self):
+        watch.take_report({'machine': 'box', 'name': 'Box', 'kind': 'linux', 'metrics': {}})
+        watch.writes_seen.clear()
+        with mock.patch.object(history, 'read', return_value=self.history([500] * 8, 6000)):
+            got = watch.current_problems()
+        self.assertIn('Wrote 6.0 GB in the last day', got['box-writes'][1])
+
     def test_a_download_shows_on_the_page_only(self):
         got = self.problems(10000, 60000, [{'steam': 50000}] + [{}] * 8, came_in_mb=50000)
         self.assertNotIn('pc-writes', got)

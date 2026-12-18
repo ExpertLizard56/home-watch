@@ -67,6 +67,7 @@ LIMITS = {
 }
 WRITES_GB = 20      # a Windows PC's day of writes over this and 3x its usual day = something is writing a lot
 WRITES_EVERY = 3600  # seconds between working that out (it reads 8 days of history)
+OTHER_WRITES_GB = 2  # any other machine (an SD card or a small drive): a day over this and 3x its usual is a lot
 DRIVE_HOT_FOR = 900  # seconds over drive_temp before it's a problem (a big copy warms a drive for a minute or two)
 # Address prefixes allowed to post reports and to open the page: the private ranges and Home Assistant's ingress.
 DEFAULT_NETWORKS = ('10.', '127.', '192.168.', *(f'172.{n}.' for n in range(16, 32)), '172.30.32.')
@@ -489,7 +490,23 @@ def writes_jumps(now):
     and which programs wrote (writers.look: the top ten for the page, the jump's likely cause, runaway programs)."""
     with lock:
         pcs = [mid for mid, m in state['machines'].items() if m.get('kind') == 'windows']
+        # The hub's own report (kind pi) judges its card itself (pi.writes_a_lot).
+        others = [mid for mid, m in state['machines'].items() if m.get('kind') not in ('windows', 'pi')]
     out = {}
+    for mid in others:
+        when, seen = writes_seen.get(mid, (0, None))
+        if now - when >= WRITES_EVERY:
+            try:
+                jump = history.writes_jump(mid, OTHER_WRITES_GB)
+            except Exception as e:
+                note(f"writes check for {mid} failed: {e!r}")
+                jump = None
+            msg = (f"Wrote {jump[0]:.1f} GB in the last day, about {jump[1]:.0f}x the usual. "
+                   "Something is writing a lot") if jump else ''
+            seen = {'writes': (msg, False)} if jump else None
+            writes_seen[mid] = (now, seen)
+        if seen:
+            out[mid] = seen
     for mid in pcs:
         when, seen = writes_seen.get(mid, (0, None))
         if now - when >= WRITES_EVERY:
@@ -686,6 +703,8 @@ def loop():
         started = time.time()
         for what, job in (('Hub report', lambda: take_report(pi.report(note))), ('check', check),
                           ('part health', lambda: parts.check(send, note))):
+            if what == 'Hub report' and not options.get('hub_report', True):
+                continue  # a reporter on the hub's machine sends its report instead
             try:
                 job()
             except Exception as e:

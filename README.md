@@ -60,6 +60,10 @@ missing file, text that is not a time, or a time with no zone all mean not quiet
 
 `silent_hours` (6 by default) is how long a machine may stay quiet before that counts as a problem.
 
+`hub_report` (on by default) is the hub's own report on the machine it runs on. Turn it off when that machine runs a
+reporter of its own (`reporters/homewatch.sh` or another one sending the same report); keep the same machine id to keep
+its history.
+
 **`/share/home-watch/settings.json`** is where your own names and numbers go. The page's **Machines** screen (below)
 writes it for you; every key is optional, so a missing file is normal, and editing it by hand and restarting still works.
 

@@ -20,7 +20,8 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
 - `pi.py` — the hub's own report, since nothing else reports on the machine the add-on runs on: CPU, memory, swap,
   load, temperature, the data drive's space, kernel card errors through the Supervisor, how much the card writes, and
   containers that keep crashing.
-  It reports itself as machine `pi`, kind `pi`.
+  It reports itself as machine `pi`, kind `pi`. The `hub_report` option (on by default) turns it off, for a machine
+  that runs its own reporter.
 - `services.py` — the service checks from `monitors.json`: the checks themselves, their status and retry rules, the
   event and per-check CSVs, beats.json, uptime/bars/outages, the push codes and self-heal.
 - `parts.py` — part health: polls other apps' own part lists (settings.json `part_health`) every round and sends one
@@ -303,6 +304,8 @@ Who checks what, and why:
   is called a lot — only whole days count, or a short history makes an ordinary day look enormous;
   `history.writes_jump`). On the Pi (Docker socket) it also flags a container Docker's restart policy brought back 3+
   times in 30 minutes (`crash-<name>`, from RestartCount; a container made again starts over).
+- **Writes on other machines**: any machine that isn't Windows or the hub's own report gets the same day-against-usual
+  check, 2 GB and 3x the usual (`OTHER_WRITES_GB`), as a `writes` problem.
 - **The hub** checks what needs history: a machine with no report for `silent_hours`, memory over its limit for an
   hour, CPU over its limit for an hour (the alert names the busiest programs from that machine's last report), and the
   generic disk-space check — which it skips for `kind` `pi` and `windows`, since those two check their own drives
