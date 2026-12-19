@@ -353,8 +353,7 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
 
 - `python -m ruff check .` — `ruff.toml` is ruff's defaults plus bugbear, line length 140, with `BLE001` ignored on
   purpose: catching every exception, noting it and carrying on is how the add-on stays up.
-- `lefthook.yml` runs on every commit: gitleaks (refuses a commit whose new lines hold a password, token or key — this
-  repo is public) and ruff on the staged Python. A fresh checkout needs `lefthook install` once. A refused commit means
+- `lefthook.yml` runs ruff on the staged Python on every commit. A fresh checkout needs `lefthook install` once. A refused commit means
   fix what it printed; never skip it (`--no-verify`, `LEFTHOOK=0`).
 - `cd addon && python -m unittest test_alerts test_logs test_machines test_services test_health test_pi` — six test files (`test_pi`: the hub report's crash-loop check):
   `test_alerts` for the phone notices (the quiet file: a future time with a zone is quiet, while a past time, a

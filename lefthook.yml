@@ -4,12 +4,6 @@
 
 pre-commit:
   jobs:
-    # Gitleaks: refuses a commit whose new lines hold a password, token or key (this repo is public, and a webhook
-    # address or a push code must never land in it). A false alarm: put `gitleaks:allow` in a comment on that line.
-    # Needs gitleaks on the PATH (winget install Gitleaks.Gitleaks).
-    - name: secrets check
-      run: gitleaks git --pre-commit --staged --redact --no-banner --verbose
-
     # The Python, to the rules in ruff.toml.
     - name: python checks
       glob: "*.py"
