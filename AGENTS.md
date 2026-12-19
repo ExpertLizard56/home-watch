@@ -28,6 +28,8 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   notice when a part turns broken and one when it works again (`test_parts.py` fakes the app and its failure).
 - `writers.py` — which programs wrote to a Windows PC's drives: the report's `writers`, added up per program per hour,
   the day's top writers for the page, the writes alert's names and likely cause, and the runaway-program check.
+- `forward.py` — passes each report and kept log line on to another program (settings.json `forward_reports`,
+  `forward_logs`), best effort (`test_forward.py`).
 - `trail.py` — the busiest programs every Linux report carries, the syslog lines machines send in, and the range the
   page's Logs section downloads (a `.log` for one machine, a `.zip` of one each for several).
 - `page.html` — the page: one file, plain SVG, no libraries. Five views (everything, one machine, one check, the checks
@@ -120,6 +122,10 @@ works.
 - `limits` — `{"<machine>": {"temp": ..., "mem": ..., "disk_used_pct": ..., "cpu_busy": ..., "drive_temp": ..., "drive_wear": ...}}`: one machine's own
   numbers instead of the generic `LIMITS` in `watch.py`.
 - `log_senders` — `{"<ip>": "<machine>"}`: which address belongs to which machine, for the syslog trail.
+- `forward_reports` — a URL (`http://host:port/report`) every report is also posted to, as received; `forward_logs` —
+  `host:port`: every kept log line also goes there over UDP as `<sender ip> <line>`. For moving machine health to
+  another program a step at a time (`forward.py`): both are best effort, a copy that can't be sent is dropped, and
+  this add-on keeps alerting as before. Empty or missing = off.
 - `allowed_networks` — the address prefixes allowed to post reports and open the page (push calls skip it). Default: the private ranges and
   Home Assistant's ingress. A missing or empty list falls back to that default, so a typo cannot lock the page out.
 - `heal_script` — the Home Assistant script self-heal calls, with `{app}` filled in per check (default

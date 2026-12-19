@@ -21,6 +21,7 @@ import time
 import zipfile
 from datetime import datetime, timedelta
 
+import forward
 from history import DATA
 
 PROGRAMS = f'{DATA}/programs'
@@ -80,6 +81,7 @@ def listen(networks, senders, note):
             text = text[text.index('>') + 1:]  # the <priority> number
         if not text or any(n in text for n in NOISE):
             continue
+        forward.log_line(ip, text)
         now = datetime.now()
         try:
             with open(f"{LOGS}/{senders.get(ip, ip)} {now:%Y-%m}.log", 'a', encoding='utf-8') as f:

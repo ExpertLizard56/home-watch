@@ -33,6 +33,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+import forward
 import history
 import parts
 import pi
@@ -171,6 +172,7 @@ def load_settings(note=None):
     services.heal_containers = {str(k).strip(): str(v).strip() for k, v in asked.items()
                                 if str(k).strip() and str(v).strip()} if isinstance(asked, dict) else {}
     parts.configure(got.get('part_health'), note)  # other apps' own part lists (parts.py)
+    forward.configure(got.get('forward_reports'), got.get('forward_logs'), note)  # copies to another program (forward.py)
     if note and read:
         note(f"settings.json: {len(order)} machines in order, {len(labels)} labels, {len(limits)} with their own limits, "
              f"{len(senders)} log senders, {len(networks)} address prefixes allowed")
@@ -785,7 +787,9 @@ class Handler(BaseHTTPRequestHandler):
         last = parts[-1]
         if last == 'report':
             try:
-                take_report(json.loads(self.body() or b'{}'))
+                body = self.body() or b'{}'
+                take_report(json.loads(body))
+                forward.report(body, note)
                 self.reply(200, {'ok': True})
             except Exception as e:
                 note(f"bad report from {self.client_address[0]}: {e}")
