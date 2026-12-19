@@ -225,7 +225,7 @@ upkeep). (1) Every notice is left in Home Assistant's notifications: `POST
 `POST /core/api/services/notify/<name>` per phone, with `title`, `message` and empty `data`. (3) While
 `/share/phone-quiet-until.txt` holds an ISO time with a zone still in the future, step 2 is skipped and that is logged
 (step 1 still happens); a missing file, bad text or a time without a zone all mean not quiet. (4) A failure is logged,
-never raised. At most once a day per problem; a problem that clears is forgotten, so it alerts again if it comes back.
+never raised. Outside Home Assistant (no `SUPERVISOR_TOKEN`) a notice only goes to the log and counts as sent. At most once a day per problem; a problem that clears is forgotten, so it alerts again if it comes back.
 `silent_hours` (6 by default) is how long a machine may go without a report before that is a problem too — shown for a
 week, then only on the page.
 
@@ -353,7 +353,7 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
 - `cd addon && python -m unittest test_alerts test_logs test_machines test_services test_health test_pi` — six test files (`test_pi`: the hub report's crash-loop check):
   `test_alerts` for the phone notices (the quiet file: a future time with a zone is quiet, while a past time, a
   missing file, bad text and a time without a zone are not; every `mobile_app_` service being a phone;
-  the persistent notification still posted while quiet; and a failure logged rather than raised); `test_logs` for
+  the persistent notification still posted while quiet; a failure logged rather than raised; and outside Home Assistant the log only); `test_logs` for
   the Logs section's range cut and its `.log` / `.zip`; `test_machines` for the Machines screen's validation, save (the
   name, the limits, every other key kept, a blank limit meaning the default), move and forget (its settings entry,
   history, programs, logs and state dropped), a broken settings file left alone, and the same ingress-only rule;

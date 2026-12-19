@@ -634,23 +634,11 @@ def send(title, message):
     and that is logged; and a failure is logged, never raised. The persistent notification is what says the notice got
     through: a phone that cannot be reached does not make the add-on send the same alert again.
 
-    Outside Home Assistant (env NTFY_URL, an ntfy topic) the notice goes there instead, as one POST; True when ntfy took
-    it (or the phones are quiet, so it is not tried again)."""
-    topic = os.environ.get('NTFY_URL', '').strip()
-    if topic:
-        until = quiet_until()
-        if until:
-            note(f"phones quiet until {until.isoformat()}: {title} - {message}")
-            return True
-        try:
-            req = urllib.request.Request(topic, data=message.encode('utf-8'), method='POST',
-                                         headers={'Title': title.encode('utf-8').decode('latin-1')})
-            with urllib.request.urlopen(req, timeout=20) as r:
-                r.read()
-            return True
-        except Exception as e:
-            note(f"could not send to ntfy: {title} - {message} ({e})")
-            return False
+    Outside Home Assistant (no SUPERVISOR_TOKEN) there is nowhere to send it, so the notice only goes to the log and
+    counts as sent, so the same alert is not tried again."""
+    if not os.environ.get('SUPERVISOR_TOKEN'):
+        note(f"notice: {title} - {message}")
+        return True
     posted = False
     try:
         supervisor_call('/core/api/services/persistent_notification/create', {'title': title, 'message': message})

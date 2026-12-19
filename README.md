@@ -46,7 +46,7 @@ Home Assistant builds it on the machine it runs on. It fits `aarch64` (64-bit Ra
 
 **Phone notices.** Every notice is left in Home Assistant's notifications (the bell in the sidebar) and then sent to
 every phone: each notify service whose name starts with `mobile_app_`, which is every phone signed in to the Home
-Assistant app.
+Assistant app. Run without Home Assistant, notices only go to Home Watch's log.
 
 To silence the phones for a while, write the time to start again in `/share/phone-quiet-until.txt`, as an ISO time with
 a zone:

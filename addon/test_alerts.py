@@ -45,6 +45,9 @@ class Helpers(unittest.TestCase):
         logged = mock.patch.object(watch, 'note', self.notes.append)
         logged.start()
         self.addCleanup(logged.stop)
+        token = mock.patch.dict(os.environ, {'SUPERVISOR_TOKEN': 'test'})
+        token.start()
+        self.addCleanup(token.stop)
 
     def quiet(self, text):
         with open(watch.QUIET_FILE, 'w', encoding='utf-8') as f:
@@ -145,34 +148,20 @@ if __name__ == '__main__':
 
 
 
-class Ntfy(Helpers):
-    """Outside Home Assistant: NTFY_URL set, the notice is one POST to that topic and nothing goes to the Supervisor."""
+class NoHomeAssistant(Helpers):
+    """Outside Home Assistant (no SUPERVISOR_TOKEN): the notice only goes to the log and counts as sent."""
 
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {'NTFY_URL': 'http://127.0.0.1:8095/home'})
+        env = mock.patch.dict(os.environ, {'SUPERVISOR_TOKEN': ''})
         env.start()
         self.addCleanup(env.stop)
 
-    def test_one_post_to_the_topic_with_the_title(self):
-        with mock.patch.object(watch.urllib.request, 'urlopen', return_value=Reply()) as urlopen:
-            self.assertTrue(watch.send('NAS', 'Drive is 91% full'))
-        self.assertEqual(urlopen.call_count, 1)
-        req = urlopen.call_args[0][0]
-        self.assertEqual((req.full_url, req.get_method(), req.data), ('http://127.0.0.1:8095/home', 'POST',
-                                                                      b'Drive is 91% full'))
-        self.assertEqual(req.get_header('Title'), 'NAS')
-
-    def test_quiet_sends_nothing(self):
-        self.quiet(self.time_with_zone(2))
+    def test_the_notice_goes_to_the_log_and_counts_as_sent(self):
         with mock.patch.object(watch.urllib.request, 'urlopen') as urlopen:
-            self.assertTrue(watch.send('NAS', 'Drive is full'))
+            self.assertTrue(watch.send('NAS', 'Drive is 91% full'))
         urlopen.assert_not_called()
-
-    def test_a_failure_is_logged_not_raised(self):
-        with mock.patch.object(watch.urllib.request, 'urlopen', side_effect=OSError('refused')):
-            self.assertFalse(watch.send('NAS', 'Drive is full'))
-        self.assertTrue(any('ntfy' in n for n in self.notes))
+        self.assertEqual(self.notes, ['notice: NAS - Drive is 91% full'])
 
 
 class TrustedHeader(unittest.TestCase):
