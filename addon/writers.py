@@ -6,7 +6,8 @@ hour in state.json, each finished hour as rows in /share/home-watch/writers/<mac
 mb; kept 12 months, trail.py's tidy and drop) - and once an hour (watch.writes_jumps) works out from them:
 
 - the last 24 h's top programs, shown on the machine's page;
-- for a day of writes far over the usual (history.writes_jump): the top 3 and a likely cause. A download (what came in
+- for a day of writes far over the usual (history.writes_jump): the top 3 ("Seen: ..."), how much no program it saw
+  accounts for (programs that start and end between reports, such as builds) and a likely cause. A download (what came in
   over the network is at least DOWNLOAD_SHARE of what was written) or installs and updates (INSTALLERS wrote at least
   INSTALL_SHARE of it) are expected, so they are shown on the page only; anything else stays a phone alert;
 - a runaway program: over RUNAWAY_GB and over RUNAWAY_TIMES its own usual day in each of the last two 24 h (the usual
@@ -29,6 +30,7 @@ INSTALLERS = ('msiexec', 'trustedinstaller', 'tiworker', 'wuauclt', 'mousocorewo
               'setup*', '*setup', 'install*', '*installer*', '*updater*')
 DOWNLOAD_SHARE = 0.6  # net_rx at least this share of the day's writes = mostly a download
 INSTALL_SHARE = 0.5   # installers wrote at least this share of the day's writes = mostly installs and updates
+UNSEEN_SHARE = 0.1    # writes no seen program accounts for (it started and ended between reports): named past this
 RUNAWAY_GB = 10       # a program's day over this and RUNAWAY_TIMES its usual, two 24 h running, is a runaway
 RUNAWAY_TIMES = 3
 WHOLE = 200           # reports in a 24 h window (of 288) for it to count as a whole day, as in history.writes_jump
@@ -139,14 +141,17 @@ def look(machine, now, buf=None, jump=None):
         total = max(written, gb * 1000)
         head = f"Wrote {gb:.0f} GB to its drives in the last day, about {times:.0f}x the usual"
         most = ', '.join(f'{name} {size(mb)}' for name, mb in top[:3])
-        most = f' Most from: {most}.' if most else ''
+        most = f' Seen: {most}.' if most else ''
+        unseen = total - sum(days[0].values())
+        if unseen >= max(1000, UNSEEN_SHARE * total):
+            most += f" {size(unseen)} from programs it couldn't see (short ones, like builds and installers)."
         installs = sum(mb for name, mb in days[0].items() if is_installer(name))
         if came_in >= DOWNLOAD_SHARE * total:
             out['writes'] = (f"{head}, mostly a download ({came_in / 1000:.0f} GB came in).{most}", True)
         elif installs >= INSTALL_SHARE * total:
             out['writes'] = (f"{head}, mostly installs and updates.{most}", True)
         else:
-            out['writes'] = (f"{head}. Something is writing a lot (a new update or driver?).{most}", False)
+            out['writes'] = (f"{head}.{most}", False)
 
     usual_days = [days[i] for i in range(2, 9) if whole[i]]
     before = [days[i] for i in range(2, 9)]

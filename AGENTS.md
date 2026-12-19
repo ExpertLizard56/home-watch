@@ -310,8 +310,9 @@ Who checks what, and why:
   hour, CPU over its limit for an hour (the alert names the busiest programs from that machine's last report), and the
   generic disk-space check — which it skips for `kind` `pi` and `windows`, since those two check their own drives
   properly — and, for `windows` machines, the same day's-writes test as the card's (`WRITES_GB` 20 GB and 3x,
-  worked out hourly), as `<machine>-writes`. A house's own updater can act on it (roll back recent updates).
-  The alert names the day's top 3 writers ("Most from: ...") and a likely cause (`writers.look`): when what came in
+  worked out hourly), as `<machine>-writes`.
+  The alert names the day's top 3 writers ("Seen: ..."), how many GB no seen program accounts for (programs that
+  start and end between reports, such as builds; past 10% and 1 GB) and a likely cause (`writers.look`): when what came in
   over the network (`net_rx`) is 60%+ of what was written it is "mostly a download", when installer/updater programs
   (`writers.INSTALLERS`, the one list: msiexec, TrustedInstaller, TiWorker, setup/install/updater names, winget...)
   wrote 50%+ it is "mostly installs and updates". Those two are expected, so they are not a phone alert: the hub puts

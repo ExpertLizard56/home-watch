@@ -422,7 +422,8 @@ class WriterChecks(Helpers):
         got = self.problems(10000, 60000, [{'backup': 40000, 'chrome': 5000}] + [{}] * 8)
         msg = got['pc-writes'][1]
         self.assertIn('Wrote 60 GB', msg)
-        self.assertIn('Most from: backup 40 GB, chrome 5.0 GB, explorer 24 MB.', msg)
+        self.assertIn('Seen: backup 40 GB, chrome 5.0 GB, explorer 24 MB. 15 GB from programs it couldn\'t see', msg)
+        self.assertNotIn('update or driver', msg)
         self.assertFalse([k for k in got if k.startswith('pc-writer-')])    # one heavy day only: no runaway alert
         self.assertEqual(watch.machine_report('pc')['writers_day'][0], ['backup', 40000.0])
 
@@ -443,7 +444,7 @@ class WriterChecks(Helpers):
         self.assertNotIn('pc-writes', got)
         note = watch.machine_report('pc')['hub_notes']['Drive writes']
         self.assertIn('mostly installs and updates', note)
-        self.assertIn('Most from: msiexec 25 GB, TiWorker 10 GB, vs_setup 5.0 GB.', note)
+        self.assertIn('Seen: msiexec 25 GB, TiWorker 10 GB, vs_setup 5.0 GB.', note)
 
     def test_a_program_far_over_its_usual_two_days_running_is_an_alert(self):
         days = [{'indexer': 15000}, {'indexer': 15000}] + [{'indexer': 500}] * 7
