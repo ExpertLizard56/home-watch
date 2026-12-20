@@ -25,7 +25,9 @@ final class Root {
         Process su = new ProcessBuilder("su").redirectErrorStream(true).start();
         try {
             try (OutputStream in = su.getOutputStream()) {
-                in.write((command + "\nexit\n").getBytes(StandardCharsets.UTF_8));
+                // exit 0: the commands' own exit codes (a process gone mid-read makes cat fail) aren't su's answer,
+                // so only su itself refusing gives a non-zero exit (lost root after one read like that, until 0.3.1).
+                in.write((command + "\nexit 0\n").getBytes(StandardCharsets.UTF_8));
             }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             Thread reader = new Thread(() -> {
@@ -56,7 +58,7 @@ final class Root {
         } catch (Exception e) {
             ok = false;
         }
-        Settings.prefs(context).edit().putBoolean("rootAccess", ok).apply();
+        Settings.prefs(context).edit().putBoolean("rootAccess", ok).putInt("rootRefused", 0).apply();
         return ok;
     }
 
@@ -65,8 +67,17 @@ final class Root {
         return Settings.prefs(context).getBoolean("rootAccess", false);
     }
 
-    /** Forgets root after it stopped working (taken away in the root app, or the box was unrooted). */
+    /** Root worked: a later refusal starts counting from zero again. */
+    static void worked(Context context) {
+        if (Settings.prefs(context).getInt("rootRefused", 0) != 0) Settings.prefs(context).edit().putInt("rootRefused", 0).apply();
+    }
+
+    /**
+     * su refused: forgets root after 3 refusals in a row (taken away in the root app, or the box was unrooted), so one
+     * odd answer doesn't stop the readings until someone presses the button again.
+     */
     static void lost(Context context) {
-        Settings.prefs(context).edit().putBoolean("rootAccess", false).apply();
+        int refused = Settings.prefs(context).getInt("rootRefused", 0) + 1;
+        Settings.prefs(context).edit().putInt("rootRefused", refused).putBoolean("rootAccess", refused < 3).apply();
     }
 }

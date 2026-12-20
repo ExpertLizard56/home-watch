@@ -115,7 +115,9 @@ final class Report {
     static Readings system(Context context) {
         String command = String.format(Locale.ROOT, Readings.COMMAND, context.getPackageName());
         if (Root.knownAllowed(context)) try {
-            return Readings.parse(Root.shell(command));
+            Readings found = Readings.parse(Root.shell(command));
+            Root.worked(context);
+            return found;
         } catch (Exception e) {
             Log.w(TAG, "root didn't answer: " + e.getMessage());
             // Refused now (taken away in the root app, or unrooted): stop asking until the button is pressed again.
