@@ -8,6 +8,9 @@ each notice in Home Assistant, sends it to the phones, and serves a page. Its fi
 
 `README.md` is for whoever installs it. This file is for whoever changes it.
 
+A Rust port of the add-on (same files, checks and page) is `backstage watch` in the pi-tools repo
+(services/backstage/src/watch/); a change to the file formats or check rules belongs in both. `reporters/` is used by both.
+
 ## Layout
 
 `addon/` is the add-on: one container on `python:3.13-alpine`, which `addon/Dockerfile` starts as `python -u /watch.py`.
