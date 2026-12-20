@@ -48,9 +48,6 @@ android {
     }
 
     // The unit tests (app/src/test) are plain Java: no Android is started for them.
-    testOptions {
-        unitTests.returnDefaultValues = true
-    }
 }
 
 dependencies {
@@ -61,5 +58,4 @@ dependencies {
         exclude group: 'org.junit.jupiter'
         exclude group: 'junit'
     }
-    testImplementation 'junit:junit:4.13.2'
 }

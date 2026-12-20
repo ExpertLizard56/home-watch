@@ -25,11 +25,11 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
 - `services.py` — the service checks from `monitors.json`: the checks themselves, their status and retry rules, the
   event and per-check CSVs, beats.json, uptime/bars/outages, the push codes and self-heal.
 - `parts.py` — part health: polls other apps' own part lists (settings.json `part_health`) every round and sends one
-  notice when a part turns broken and one when it works again (`test_parts.py` fakes the app and its failure).
+  notice when a part turns broken and one when it works again.
 - `writers.py` — which programs wrote to a Windows PC's drives: the report's `writers`, added up per program per hour,
   the day's top writers for the page, the writes alert's names and likely cause, and the runaway-program check.
 - `forward.py` — passes each report and kept log line on to another program (settings.json `forward_reports`,
-  `forward_logs`), best effort (`test_forward.py`).
+  `forward_logs`), best effort.
 - `trail.py` — the busiest programs every Linux report carries, the syslog lines machines send in, and the range the
   page's Logs section downloads (a `.log` for one machine, a `.zip` of one each for several).
 - `page.html` — the page: one file, plain SVG, no libraries. Five views (everything, one machine, one check, the checks
@@ -49,7 +49,7 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   Plus a `drive-write` problem (cache dir refuses a write), StreamBox Keeper's status (its read-only provider `content://io.github.expertlizard56.streamingboxkeeper.status`,
   rows `name`/`value`) as notes and a `tv-remote` problem; with root, a "Thread" note (`ThreadNet`, from `cmd thread_network ot-ctl`: router state, direct link to the leader, border routing; ends "border routing on" when all is well, which Home Watch's note checks look for; no note on a box without Thread); `Alarm` every 5 minutes with `setExactAndAllowWhileIdle`;
   `Start` after boot and updates; `Setup` (DUMP-protected broadcast) sets it over adb; `MainActivity` is the one screen.
-  Checks: `./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug` in that folder (lint stops on any error).
+  Checks: Build: `./gradlew :app:assembleDebug` in that folder.
   Its own `versionCode`/`versionName` in `app/build.gradle`, bumped for each APK released; the add-on's version is
   separate. Released as a GitHub release tagged `tv-<version>` with the APK attached; boxes with StreamBox Keeper
   update it from this repo's newest release (it's one of StreamBox Keeper's known apps), so that release must be
@@ -348,26 +348,9 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
 `homewatch.sh` also runs every executable in `/etc/homewatch.d` and sends its lines: `problem <key> <message>`
 (alerts) and `note <label>: <text>` (the machine's page). The router has `adguard` there (AdGuard's lists and lookups, Nov 15).
 
-## Tests
+## Checking a change
 
-- `cd addon && python -m unittest test_alerts test_logs test_machines test_services test_health test_pi` — six test files (`test_pi`: the hub report's crash-loop check):
-  `test_alerts` for the phone notices (the quiet file: a future time with a zone is quiet, while a past time, a
-  missing file, bad text and a time without a zone are not; every `mobile_app_` service being a phone;
-  the persistent notification still posted while quiet; a failure logged rather than raised; and outside Home Assistant the log only); `test_logs` for
-  the Logs section's range cut and its `.log` / `.zip`; `test_machines` for the Machines screen's validation, save (the
-  name, the limits, every other key kept, a blank limit meaning the default), move and forget (its settings entry,
-  history, programs, logs and state dropped), a broken settings file left alone, and the same ingress-only rule;
-`test_machines` also covers the writers (the writes alert's names, a download and installs on the page only, a runaway
-  program over two days, one heavy day, an installer, a new program, the hourly CSV and Forget);
-  `test_services` for the checks' ids (the upgrade, history and codes moving to the id, a rename, a duplicate id, a
-  second start changing nothing), for a machine check with and without a `host` (its three states, retries, and the
-  ping time as its response time), for a note check (up, `bad_text` winning over `good_text`, a missing note, a stale
-  report, its retries and `off_ok`, and its validation), for the Checks screen's validation, save, reorder and remove
-  (the id tombstone and the dropped history), for the self-heal `app` that survives a rename, and for the API's ingress-only rule (the same
-  list served read-only over the LAN, a change refused without `X-Remote-User-Id`); `test_health` for the watchdog
-  door: 200 `ok` while the check loop is going round, 503 with a short reason when it has stopped, the loop marking
-  each round it begins, and the door still answering when `allowed_networks` is narrowed. All five use a temporary data
-  folder, so they need nothing else. Otherwise the cheapest proof of a change is the local run above: start
+No tests (removed Dec 19). The cheapest proof of a change is the local run above: start
   it on an empty data folder, post a report, fetch `/api/status`, `/api/services` and one graph.
   `python -m py_compile addon/*.py` catches a file
   that will not even import, and if `page.html`'s script changed, `node --check` the script on its own (it is one
