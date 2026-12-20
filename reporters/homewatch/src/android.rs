@@ -6,7 +6,8 @@
 //! cpu line, "load N", "tz MILLIDEGREES" per sensor, the thermal service's "mValue=N", "disk " + /proc/diskstats lines,
 //! "name PID NAME" from ps, and the /proc/PID/stat lines. `snapshot`: the last report's process snapshot.
 //! `facts`: one per line, tab-separated:
-//!   space FREE_BYTES TOTAL_BYTES | uptime_ms N | net RX TX | nowrite | keeper NAME VALUE (StreamBox Keeper's status)
+//!   space FREE_BYTES TOTAL_BYTES | uptime_ms N | net RX TX | nowrite | keeper NAME VALUE (StreamBox Keeper's status;
+//!   tvOn/tvShowing/tvShowingName/tvChangedAt become a TV note and the report's "tv" object)
 //!   battery LEVEL STATUS PLUGGED [TEMP_C] | note LABEL TEXT | problem KEY TEXT
 
 use std::collections::HashMap;
@@ -204,6 +205,30 @@ pub fn report(
             push(&mut notes, text(label, v));
         }
     }
+    // What the TV is doing, as Keeper saw it settle: a note for people, and a "tv" object for the Boxes page.
+    let mut tv = String::new();
+    if let Some(on) = keeper.get("tvOn").filter(|v| !v.is_empty()) {
+        let get = |k: &str| keeper.get(k).cloned().unwrap_or_default();
+        let (showing, shown, at) = (get("tvShowing"), get("tvShowingName"), get("tvChangedAt"));
+        let words = match on.as_str() {
+            "1" if !shown.is_empty() => format!("on, showing {shown}"),
+            "1" => "on".to_string(),
+            "0" => "off".to_string(),
+            _ => "not answering".to_string(),
+        };
+        push(&mut notes, text("TV", &words));
+        tv = format!(
+            ",\"tv\":{{\"on\":{},\"showing\":{},\"name\":{},\"at\":{}}}",
+            match on.as_str() {
+                "1" => "true",
+                "0" => "false",
+                _ => "null",
+            },
+            json_str(&showing),
+            json_str(&shown),
+            at.parse::<u64>().map(|ms| ms / 1000).unwrap_or(0)
+        );
+    }
     if let Some(p) = keeper.get("tvRemoteProblem").filter(|v| !v.is_empty()) {
         push(&mut problems, text("tv-remote", p));
     }
@@ -223,6 +248,7 @@ pub fn report(
     if !procs.is_empty() {
         body.push_str(&format!(",\"procs\":[{procs}]"));
     }
+    body.push_str(&tv);
     body.push_str(&format!(",\"problems\":{{{problems}}},\"notes\":{{{notes}}}}}"));
     (body, keep)
 }

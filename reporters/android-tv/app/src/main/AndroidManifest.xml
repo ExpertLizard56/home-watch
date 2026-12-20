@@ -51,6 +51,15 @@
             </intent-filter>
         </receiver>
 
+        <!-- StreamBox Keeper saw the TV change: report now. Keeper sends it to this class by name. -->
+        <receiver
+            android:name=".TvChanged"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="io.github.expertlizard56.streamingboxkeeper.TV_CHANGED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Setting it up from a computer (adb shell am broadcast): only the system shell may send it. -->
         <receiver
             android:name=".Setup"
