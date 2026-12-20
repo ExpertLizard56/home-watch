@@ -1,5 +1,5 @@
 name: Home watch
-version: "0.27.0"
+version: "0.27.1"
 slug: home_watch
 description: Runs your service checks, reads the problems your other programs write down, and tells your phone through Home Assistant when something's wrong.
 url: https://github.com/ExpertLizard56/home-watch

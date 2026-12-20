@@ -71,8 +71,8 @@ checks use it. It is asked at most once a minute and the last answer is kept whe
 
 ### What a reporter sends
 
-The reporters in `reporters/` post this to another program's `/report`, every 5 minutes. `POST /report` here only passes
-the body on to `forward_reports` (404 when unset); it is there for senders not moved yet and will go.
+The reporters in `reporters/` post this to another program's `/report`, every 5 minutes. Nothing here
+takes it.
 
 ```
 {machine, name, kind, metrics:{...}, counters:{...}, cpu_ticks:[total, idle], procs:[[name, %], ...],
@@ -110,7 +110,6 @@ Once a day the add-on drops the months each folder does not keep.
 made-up values.
 
 - `problems` — the folder of problem lines; `machines_url` — the machines (both above). Missing = none.
-- `forward_reports` — where `POST /report` passes a report on to.
 - `allowed_networks` — the address prefixes allowed to open the page (push calls skip it). Default: the private ranges and
   Home Assistant's ingress. A missing or empty list falls back to that default, so a typo cannot lock the page out.
 - `heal_script` — the Home Assistant script self-heal calls, with `{app}` filled in per check (default

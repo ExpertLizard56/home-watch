@@ -52,7 +52,6 @@ state = {'sent': {}, 'problems': {}}  # {key: when its alert went out}, {key: [n
 options = {}
 networks = DEFAULT_NETWORKS  # address prefixes allowed to open the page, from settings.json (push calls skip it)
 heal_script = services.HEAL_SCRIPT  # the Home Assistant script self-heal calls, {app} filled in per check
-forward_reports = ''  # see pass_report()
 
 
 def note(text):
@@ -81,7 +80,7 @@ def load_settings(note=None):
     heal_script (the Home Assistant script self-heal calls, {app} filled in per check), heal_containers
     ({app: container}: outside Home Assistant, self-heal restarts that container through Docker instead) and
     part_health (other apps' part lists to watch, parts.py)."""
-    global networks, heal_script, forward_reports
+    global networks, heal_script
     got = {}
     try:
         with open(SETTINGS_FILE, encoding='utf-8') as f:
@@ -108,8 +107,6 @@ def load_settings(note=None):
                                 if str(k).strip() and str(v).strip()} if isinstance(asked, dict) else {}
     parts.configure(got.get('part_health'), note)  # other apps' own part lists (parts.py)
     problems.configure(got.get('problems'), got.get('machines_url'), note)
-    asked = got.get('forward_reports')
-    forward_reports = asked if isinstance(asked, str) and asked.startswith(('http://', 'https://')) else ''
 
 
 # ---- notices -------------------------------------------------------------------------------------------------------
@@ -286,14 +283,6 @@ def checks_payload(can_edit):
     return body
 
 
-def pass_report(body):
-    """For devices still posting machine reports here, which Home watch no longer reads: hand them to the program that
-    does (settings.json's forward_reports). Goes away when nothing posts here any more."""
-    req = urllib.request.Request(forward_reports, data=body, headers={'Content-Type': 'application/json'})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        r.read()
-
-
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -326,13 +315,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {'error': 'no'})
         parts = urlparse(self.path).path.rstrip('/').split('/')
         last = parts[-1]
-        if last == 'report' and forward_reports:
-            try:
-                pass_report(self.body())
-            except Exception as e:
-                note(f"passing on a report from {self.client_address[0]} failed: {e}")
-                return self.reply(502, {'error': 'could not pass it on'})
-            return self.reply(200, {'ok': True})
         if len(parts) >= 3 and parts[-3:-1] == ['api', 'checks']:
             # The Checks screen changes the add-on's own files. Only Home Assistant's ingress may: that is the signed-in
             # panel.
