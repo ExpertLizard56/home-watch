@@ -29,11 +29,16 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   Dockerfile's `HEALTHCHECK` (`GET /health` on 8790) is how Home Assistant's watchdog restarts a hung add-on. `settings.example.json` and
   `monitors.json` are generic examples; `services.py` copies `monitors.json` into a data folder that has no check list
   yet, and never over one that is already there.
-- `reporters/` — what the other machines run: `pc.ps1` (Windows), `homewatch.sh` (Linux and OpenWrt/busybox; the router
-  and APs run its Rust port, `code\Router Tools` homewatch, since Nov 29: same JSON, keep the two in step) and
+- `reporters/` — what the other machines run, one Rust program with modes since Dec 20, `homewatch/` (own workspace;
+  lib.rs lists the modes): `live.rs` + `report.rs` Linux/OpenWrt (`homewatch MACHINE NAME [--check adguard|mullvad|pi]`;
+  Router Tools' homewatch is this crate plus its vpn-sites check through the `Extra` callback), `windows.rs` the PC
+  (`homewatch pc`, also `backstage report pc` in Pi Tools), `android.rs` + `jni.rs` the apps' core (`Core.report`: raw
+  readings, the last process snapshot, /proc/meminfo and tab-separated facts in; "JSON\nsnapshot" out).
+  `android.gradle` builds it into each app (cargo rustc cdylib with the NDK, `-Pabis`). `pc.ps1` is only a shim to
+  `homewatch.exe pc` until the PC's task is pointed at the exe. And
   `android-tv/`, Home Watch Reporter, the app for TV boxes (Gradle, Java, no AndroidX; package `io.github.expertlizard56.homewatch.tv`).
-  `Report` builds the same JSON as the scripts: `Readings.COMMAND` (CPU ticks, load, temperature, whole-drive bytes
-  read/written, every process's CPU time; `Readings` parses it and works out the busiest programs from a snapshot in
+  `Report.build` gathers and `Core.report` (Rust) builds the JSON: `Report.COMMAND` (CPU ticks, load, temperature, whole-drive bytes
+  read/written, every process's CPU time; the core parses it and works out the busiest programs from `procs.snap` in
   the app's files) runs through `Root` (su, on a rooted box: everything) or else `SelfAdb`, the box's own ADB (no
   sensors or drive counters; thermal service temperature), each only once the person allowed it on the screen
   (Allow root / Allow system access, or Setup `--ez root true`): unasked, the question comes up over whatever is on.
@@ -46,7 +51,7 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   update it from this repo's newest release (it's one of StreamBox Keeper's known apps), so that release must be
   the newest one, with only that one APK.
   `android-phone/`, the same app for phones (package `io.github.expertlizard56.homewatch.phone`, kind "phone"): no SelfAdb or
-  Box Keeper; `Report.battery` adds metrics battery/charging/temp (battery temperature), a "Battery" note in words and a
+  Box Keeper; a `battery` fact gives the core metrics battery/charging/temp (battery temperature), a "Battery" note in words and a
   `battery-low` problem (15% or under, unplugged); asks for ACCESS_LOCAL_NETWORK on Android 17+. Same checks; not released
   on GitHub yet (a phone release must not become the newest release while boxes update from it).
 - Root files: `README.md`, `LICENSE` and `repository.yaml` (makes this repo addable as an add-on repository).
@@ -266,9 +271,10 @@ Give its `settings.json` a `problems` folder, put a line in a `.jsonl` file ther
 made-up address) fails, as expected.
 
 A reporter can also be run by hand without a hub:
-`HOMEWATCH_DRY=1 ./homewatch.sh test "Test"` and `powershell -File pc.ps1 -Dry` print what they would send.
-`homewatch.sh` also runs every executable in `/etc/homewatch.d` and sends its lines: `problem <key> <message>`
-(alerts) and `note <label>: <text>` (information). The router has `adguard` there (AdGuard's lists and lookups, Nov 15).
+`HOMEWATCH_DRY=1 homewatch test "Test"` and `homewatch pc --dry` print what they would send (HOMEWATCH_ROOT and
+HOMEWATCH_NOW fake a Linux machine's files and clock). Checks are built in (`--check NAME`, or `homewatch check NAME`
+alone); /etc/homewatch.d is gone. The Android apps: build with `-Pabis=x86_64` and run on an emulator with the hub
+pointed at a listener on 10.0.2.2.
 
 ## Checking a change
 

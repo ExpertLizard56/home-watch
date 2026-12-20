@@ -1,0 +1,36 @@
+[package]
+name = "homewatch"
+version = "0.4.0"
+edition = "2024"
+description = "Home Watch's reporters in one program: Linux machines (homewatch MACHINE), Windows (homewatch pc) and the Android apps' core"
+license = "MIT"
+publish = false
+
+# Its own workspace: Pi Tools' backstage and the Android apps use it by path.
+[workspace]
+
+[target.'cfg(windows)'.dependencies]
+wmi = "0.18"
+serde_json = "1"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_EventLog",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Security",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
+
+# Small and static: the router has little flash.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = "z"
+strip = true
+panic = "abort"

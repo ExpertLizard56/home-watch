@@ -13,15 +13,13 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 /**
- * The box's report to Home Watch, like the other reporters (README, Reporters): CPU ticks, load, memory, swap,
+ * The box's report to Home Watch, like the other reporters (README, Reporters; the report itself is built by the
+ * shared Rust core, Core): CPU ticks, load, memory, swap,
  * temperature, storage space and bytes read and written, network bytes, uptime and the busiest programs, as raw counters
  * the hub works the amounts out from, and whether the storage still takes writes. The CPU, load, temperature and
  * programs need root (Root) or the system shell (SelfAdb; no storage counters, a coarser temperature), and the same call
@@ -35,9 +33,6 @@ final class Report {
 
     static final String TAG = "HomeWatch";
     private static final Uri BOX_KEEPER = Uri.parse("content://io.github.expertlizard56.streamingboxkeeper.status");
-    /** StreamBox Keeper's status names, and the note label each one gets. */
-    private static final String[][] BOX_KEEPER_NOTES = {{"version", "Box Keeper"}, {"lastTidy", "Last cleanup"},
-            {"lastRestart", "Last restart"}, {"lastAppUpdate", "Last app update"}, {"tvRemote", "TV remote"}};
 
     private Report() {
     }
@@ -61,61 +56,67 @@ final class Report {
         return result;
     }
 
+    /**
+     * Prints the readings, one per line: /proc/stat's cpu line, "load", "tz" (each sensor, millidegrees), thermal
+     * service's "mValue=" (when no sensor can be read), "disk" (whole drives from /proc/diskstats), "name" (pid and
+     * process name) and each process's /proc/<pid>/stat line. %s is this app's package, given a minute of network
+     * while the box is in deep sleep.
+     */
+    static final String COMMAND = "cmd deviceidle tempwhitelist -d 60000 %s >/dev/null 2>&1\n"
+            + "head -1 /proc/stat\n"
+            + "echo \"load $(cut -d' ' -f1 /proc/loadavg)\"\n"
+            + "for f in /sys/class/thermal/thermal_zone*/temp; do echo \"tz $(cat $f 2>/dev/null)\"; done\n"
+            + "dumpsys thermalservice 2>/dev/null | grep -m1 -o 'mValue=[0-9.]*'\n"
+            + "grep -E ' (mmcblk[0-9]+|sd[a-z]|nvme[0-9]+n[0-9]+) ' /proc/diskstats 2>/dev/null | sed 's/^/disk /'\n"
+            + "ps -A -o PID=,NAME= 2>/dev/null | sed 's/^ */name /'\n"
+            + "cat /proc/[0-9]*/stat 2>/dev/null\n";
+
+    /**
+     * The report's JSON, built by the Rust core (Core) from what's read here: the system-side readings (none without
+     * root or the box's own ADB), /proc/meminfo, and the facts only Android gives, one per line, tab-separated.
+     */
     static String build(Context context) throws Exception {
-        Map<String, Number> metrics = new LinkedHashMap<>();
-        Map<String, Number> counters = new LinkedHashMap<>();
-        Map<String, String> problems = new LinkedHashMap<>();
-        Readings r = system(context);
-        long[] ticks = r == null ? null : r.ticks;
-        List<Object[]> procs = new ArrayList<>();
-        if (r != null) {
-            if (r.load != null) metrics.put("load", r.load);
-            if (r.temp != null) metrics.put("temp", r.temp);
-            if (r.diskRead >= 0) {
-                counters.put("disk_read_bytes", r.diskRead);
-                counters.put("disk_write_bytes", r.diskWrite);
-            }
-            if (ticks != null && !r.procs.isEmpty()) procs = procShare(context, r, ticks[0]);
-        }
-        long memTotal = 0, memAvail = 0, swapTotal = 0, swapFree = 0;
-        for (String line : Files.readAllLines(new File("/proc/meminfo").toPath())) {
-            String[] f = line.split("\\s+");
-            if (f.length < 2) continue;
-            long kb = Long.parseLong(f[1]);
-            switch (f[0]) {
-                case "MemTotal:": memTotal = kb; break;
-                case "MemAvailable:": memAvail = kb; break;
-                case "SwapTotal:": swapTotal = kb; break;
-                case "SwapFree:": swapFree = kb; break;
-                default: break;
-            }
-        }
-        if (memTotal > 0) metrics.put("mem", Math.round(1000.0 * (memTotal - memAvail) / memTotal) / 10.0);
-        if (swapTotal > 0) metrics.put("swap", Math.round(1000.0 * (swapTotal - swapFree) / swapTotal) / 10.0);
+        StringBuilder facts = new StringBuilder();
         StatFs data = new StatFs(Environment.getDataDirectory().getPath());
-        double free = data.getAvailableBytes(), size = data.getTotalBytes();
-        metrics.put("disk_used_pct", Math.round(1000 * (1 - free / size)) / 10.0);
-        metrics.put("disk_free_gb", Math.round(free / 1e8) / 10.0);
-        metrics.put("uptime_h", Math.round(SystemClock.elapsedRealtime() / 360000.0) / 10.0);
-        counters.put("net_rx_bytes", android.net.TrafficStats.getTotalRxBytes());
-        counters.put("net_tx_bytes", android.net.TrafficStats.getTotalTxBytes());
-        if (!takesWrites(context)) problems.put("drive-write", "The box's storage is refusing writes. It may be failing");
-        Map<String, String> notes = new LinkedHashMap<>();
-        boxKeeper(boxKeeperStatus(context), notes, problems);
+        fact(facts, "space", data.getAvailableBytes(), data.getTotalBytes());
+        fact(facts, "uptime_ms", SystemClock.elapsedRealtime());
+        fact(facts, "net", android.net.TrafficStats.getTotalRxBytes(), android.net.TrafficStats.getTotalTxBytes());
+        if (!takesWrites(context)) fact(facts, "nowrite");
+        for (Map.Entry<String, String> e : boxKeeperStatus(context).entrySet()) fact(facts, "keeper", e.getKey(), e.getValue());
         String thread = ThreadNet.note(context);
-        if (thread != null) notes.put(ThreadNet.LABEL, thread);
-        return body(Settings.machine(context), Settings.name(context), ticks, metrics, counters, procs, problems, notes);
+        if (thread != null) fact(facts, "note", ThreadNet.LABEL, thread);
+        File snap = new File(context.getFilesDir(), "procs.snap");
+        String before = snap.exists() ? new String(Files.readAllBytes(snap.toPath()), StandardCharsets.UTF_8) : null;
+        String meminfo = new String(Files.readAllBytes(new File("/proc/meminfo").toPath()), StandardCharsets.UTF_8);
+        String out = Core.report("tv", Settings.machine(context), Settings.name(context), system(context), before,
+                meminfo, facts.toString());
+        int cut = out.indexOf('\n');
+        String keep = out.substring(cut + 1);
+        if (!keep.isEmpty()) try {
+            Files.write(snap.toPath(), keep.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "process snapshot: " + e);
+        }
+        return out.substring(0, cut);
+    }
+
+    /** One fact line: the name, then each value, tab-separated (tabs and line breaks in a value become spaces). */
+    static void fact(StringBuilder facts, String name, Object... values) {
+        facts.append(name);
+        for (Object v : values) facts.append('\t').append(String.valueOf(v).replaceAll("[\t\r\n]", " "));
+        facts.append('\n');
     }
 
     /**
-     * The system-side readings: through root when it was allowed (everything), else through the box's own ADB when
-     * that was allowed (no temperature sensors or storage counters, the thermal service's temperature instead), else
-     * none. Both only once allowed from the screen: unasked, their questions would come up over whatever is on.
+     * What the system-side command printed: through root when it was allowed (everything), else through the box's
+     * own ADB when that was allowed (no temperature sensors or storage counters, the thermal service's temperature
+     * instead), else null. Both only once allowed from the screen: unasked, their questions would come up over
+     * whatever is on.
      */
-    static Readings system(Context context) {
-        String command = String.format(Locale.ROOT, Readings.COMMAND, context.getPackageName());
+    static String system(Context context) {
+        String command = String.format(Locale.ROOT, COMMAND, context.getPackageName());
         if (Root.knownAllowed(context)) try {
-            Readings found = Readings.parse(Root.shell(command));
+            String found = Root.shell(command);
             Root.worked(context);
             return found;
         } catch (Exception e) {
@@ -124,26 +125,11 @@ final class Report {
             if (e.getMessage() != null && e.getMessage().startsWith("su refused")) Root.lost(context);
         }
         if (SelfAdb.knownAllowed(context)) try {
-            return Readings.parse(SelfAdb.shell(context, command));
+            return SelfAdb.shell(context, command);
         } catch (Exception e) {
             Log.w(TAG, "report without CPU and temperature: " + e);
         }
         return null;
-    }
-
-    /** Each program's share of the CPU since the last report, and keeps this report's numbers for the next one. */
-    private static List<Object[]> procShare(Context context, Readings r, long total) {
-        File snap = new File(context.getFilesDir(), "procs.snap");
-        Map<String, Object[]> before = new HashMap<>();
-        long totalBefore = 0;
-        try {
-            if (snap.exists()) totalBefore = Readings.fromSnapshot(
-                    new String(Files.readAllBytes(snap.toPath()), StandardCharsets.UTF_8), before);
-            Files.write(snap.toPath(), Readings.snapshot(r.procs, total).getBytes(StandardCharsets.UTF_8));
-        } catch (Exception e) {
-            Log.w(TAG, "process snapshot: " + e);
-        }
-        return Readings.share(r.procs, total, before, totalBefore);
     }
 
     /** Whether the box's storage still takes a small write, like the Linux reporter's drive check. */
@@ -155,38 +141,6 @@ final class Report {
         } catch (Exception e) {
             return false;
         }
-    }
-
-    /** The report's JSON. */
-    static String body(String machine, String name, long[] ticks, Map<String, Number> metrics,
-            Map<String, Number> counters, List<Object[]> procs, Map<String, String> problems, Map<String, String> notes) {
-        return "{\"machine\":" + Json.str(machine) + ",\"name\":" + Json.str(name) + ",\"kind\":\"android\""
-                + (ticks == null ? "" : ",\"cpu_ticks\":[" + ticks[0] + "," + ticks[1] + "]")
-                + ",\"metrics\":" + Json.numbers(metrics)
-                + ",\"counters\":" + Json.numbers(counters)
-                + (procs.isEmpty() ? "" : ",\"procs\":" + Json.procs(procs))
-                + ",\"problems\":" + Json.strings(problems)
-                + ",\"notes\":" + Json.strings(notes) + "}";
-    }
-
-    /** /proc/stat's first line to {all ticks, idle + iowait ticks}; null if it isn't one. */
-    static long[] cpuTicks(String line) {
-        String[] f = line.trim().split("\\s+");
-        if (f.length < 6 || !"cpu".equals(f[0])) return null;
-        long total = 0;
-        for (int i = 1; i < f.length; i++) total += Long.parseLong(f[i]);
-        return new long[] {total, Long.parseLong(f[4]) + Long.parseLong(f[5])};
-    }
-
-    /** StreamBox Keeper's status rows into notes, and its TV remote problem (if any) into problems. */
-    static void boxKeeper(Map<String, String> status, Map<String, String> notes, Map<String, String> problems) {
-        if (status.isEmpty()) return;
-        for (String[] n : BOX_KEEPER_NOTES) {
-            String value = status.get(n[0]);
-            if (value != null && !value.isEmpty()) notes.put(n[1], value);
-        }
-        String problem = status.get("tvRemoteProblem");
-        if (problem != null && !problem.isEmpty()) problems.put("tv-remote", problem);
     }
 
     /** StreamBox Keeper's status (its StatusProvider), name to value; empty if it isn't installed or says nothing. */

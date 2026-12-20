@@ -168,34 +168,39 @@ These send a machine's raw counters as JSON every 5 minutes to a program of your
 A report can also carry `notes`, short `{label: text}` lines for whoever shows the machine (a backup's last run,
 say). They are information only, never a problem or an alert, and each report replaces them.
 
-### Windows: `reporters/pc.ps1`
+Every reporter is one Rust program, `reporters/homewatch/` (`cargo build --release` there; for a router or access point
+cross-build it, for example `cargo zigbuild --release --target aarch64-unknown-linux-musl`). Its modes:
+`homewatch pc` on Windows, `homewatch MACHINE NAME` on Linux and OpenWrt, and the Android apps' core (built into each
+app by Gradle). The program's own workspace has no other members, so it can also be used from another Rust program by
+path: `homewatch::windows::main`, `homewatch::live::main` (with a callback for checks of your own).
 
-Copy it somewhere permanent, then create a scheduled task from an administrator Command Prompt, every 5 minutes:
+### Windows: `homewatch pc`
+
+Copy `homewatch.exe` somewhere permanent, then create a scheduled task from an administrator Command Prompt, every 5 minutes:
 
 ```bat
-schtasks /Create /TN "Home watch report" /SC MINUTE /MO 5 /RU SYSTEM /TR "conhost.exe --headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Tools\pc.ps1 -Hub http://homeassistant.local:8790/report"
+schtasks /Create /TN "Home watch report" /SC MINUTE /MO 5 /RU SYSTEM /TR "conhost.exe --headless C:\Tools\homewatch.exe pc --hub http://homeassistant.local:8790/report"
 ```
 
-Running it as `SYSTEM` means no password is stored, and it is what lets the script read the drive's wear and temperature;
+Running it as `SYSTEM` means no password is stored, and it is what lets it read the drive's wear and temperature;
 as a normal user those two numbers stay empty and everything else still works. It reports as machine `pc`, name
-`This PC`; edit those two lines in
-the script if you want another name. It also does the PC's own drive checks: drive health, any drive under 10% free,
+`This PC`. It also does the PC's own drive checks: drive health, any drive under 10% free,
 disk errors in Windows' log and errors the drive itself couldn't correct. Each report also says which programs wrote
 the most since the last one (top 10 over 1 MB, from each process's bytes written; it keeps a small snapshot,
 `writers.txt`, next to `checks.json`): the receiving program can show the day's top writers, an alert for a day of heavy writing names
 them, and a program that keeps writing far more than usual gets an alert of its own.
 
-To count programs that ended between two reports too, such as compilers, the script keeps a small Windows trace running,
+To count programs that ended between two reports too, such as compilers, it keeps a small Windows trace running,
 called `HomeWatchPrograms`. It records program starts and ends in `programs.etl`, next to `writers.txt`, never more than
 64 MB; each report reads it and starts it afresh. It needs administrator rights (`SYSTEM` has them): without them those
 programs are left out and everything else still works. `logman stop HomeWatchPrograms -ets` stops it; the next report
 starts it again, so remove the scheduled task first to stop it for good.
 
-`powershell -File pc.ps1 -Dry` prints what it would send instead of sending it. If the
+`homewatch pc --dry` prints what it would send instead of sending it. If the
 hub stops taking reports for 30 minutes, the PC shows a Windows notice of its own.
 
 **Things that must be running.** Put a `checks.json` in `%LOCALAPPDATA%\Home watch\` of the account the task runs
-as (or pass `-Checks <path>`); each entry that fails becomes an alert `down-<name>`. A missing file means no checks.
+as (or pass `--checks <path>`); each entry that fails becomes an alert `down-<name>`. A missing file means no checks.
 
 ```json
 [
@@ -212,10 +217,10 @@ Each entry has a `name` and one of `service`, `process`, `task`, `url`, `share` 
 outside `only` has any access to it. Services, URLs and shares get 10 minutes after boot, processes and tasks 10
 minutes after sign-in, before they count as down.
 
-### Linux and OpenWrt: `reporters/homewatch.sh`
+### Linux and OpenWrt: `homewatch MACHINE NAME`
 
 ```sh
-install -m 755 homewatch.sh /usr/local/bin/homewatch
+install -m 755 homewatch /usr/local/bin/homewatch
 ```
 
 Then run it every 5 minutes from cron. On a normal Linux machine, `/etc/cron.d/home-watch`:
@@ -226,7 +231,9 @@ Then run it every 5 minutes from cron. On a normal Linux machine, `/etc/cron.d/h
 
 On OpenWrt, copy it to `/usr/bin/homewatch`, add the same line (without the `root`) to root's crontab with
 `crontab -e`, and add `/usr/bin/homewatch` to `/etc/sysupgrade.conf` so a firmware update keeps it. It also sends each
-program's share of the CPU, from `/proc`.
+program's share of the CPU, from `/proc`. `--check adguard`, `--check mullvad` and `--check pi` add built-in checks
+(AdGuard Home's lists and lookups, a Mullvad WireGuard tunnel, a Raspberry Pi's power and throttling); `homewatch check
+NAME` runs one on its own.
 
 ### Android TV boxes: `reporters/android-tv/`
 
@@ -246,10 +253,19 @@ A box can also be set from a computer, without its remote:
 `adb shell am broadcast -a io.github.expertlizard56.homewatch.tv.SET -n io.github.expertlizard56.homewatch.tv/.Setup --es hub http://homeassistant.local:8790 --es name "Living room box"`
 (`--es machine living-room-box` to choose the id too; by default it comes from the name the box had first).
 
-The two scripts can be run by hand to see what it sends:
-`HOMEWATCH_HUB=http://... HOMEWATCH_DRY=1 ./homewatch.sh test "Test"`.
+### Android phones: `reporters/android-phone/`
 
-The hub's address has no default. Without `-Hub`/`HOMEWATCH_HUB` the reporter says so and stops, rather than guessing.
+The same app for a phone (package `io.github.expertlizard56.homewatch.phone`): battery level, charging and the charger,
+the battery's temperature, memory, storage, network bytes and uptime. A low battery that isn't plugged in is a problem.
+Set it on its screen or with the same `adb shell am broadcast` as the TV app, with `phone` in place of `tv`.
+
+Both apps keep only the Android side in Java (reading what Android alone gives, the alarm, the screen); the report itself
+is built by the Rust program's core, `libhomewatch.so`, which Gradle builds with the NDK (`-Pabis=x86` for an emulator).
+
+The Linux and Windows modes can be run by hand to see what they send:
+`HOMEWATCH_DRY=1 homewatch test "Test"` and `homewatch pc --dry`.
+
+The hub's address has no default. Without `--hub`/`HOMEWATCH_HUB` the reporter says so and stops, rather than guessing.
 
 ## Push checks
 
