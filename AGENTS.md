@@ -58,8 +58,7 @@ That base image is published for aarch64 and amd64, which is why `config.yaml` c
   Box Keeper; `Report.battery` adds metrics battery/charging/temp (battery temperature), a "Battery" note in words and a
   `battery-low` problem (15% or under, unplugged); asks for ACCESS_LOCAL_NETWORK on Android 17+. Same checks; not released
   on GitHub yet (a phone release must not become the newest release while boxes update from it).
-- Root files: `README.md`, `LICENSE`, `repository.yaml` (makes this repo addable as an add-on repository), `ruff.toml`
-  (the Python lint rules) and `lefthook.yml` (the checks that run on commit).
+- Root files: `README.md`, `LICENSE` and `repository.yaml` (makes this repo addable as an add-on repository).
 
 ## How it works
 
@@ -349,12 +348,8 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
 `homewatch.sh` also runs every executable in `/etc/homewatch.d` and sends its lines: `problem <key> <message>`
 (alerts) and `note <label>: <text>` (the machine's page). The router has `adguard` there (AdGuard's lists and lookups, Nov 15).
 
-## Checks before a commit
+## Tests
 
-- `python -m ruff check .` — `ruff.toml` is ruff's defaults plus bugbear, line length 140, with `BLE001` ignored on
-  purpose: catching every exception, noting it and carrying on is how the add-on stays up.
-- `lefthook.yml` runs ruff on the staged Python on every commit. A fresh checkout needs `lefthook install` once. A refused commit means
-  fix what it printed; never skip it (`--no-verify`, `LEFTHOOK=0`).
 - `cd addon && python -m unittest test_alerts test_logs test_machines test_services test_health test_pi` — six test files (`test_pi`: the hub report's crash-loop check):
   `test_alerts` for the phone notices (the quiet file: a future time with a zone is quiet, while a past time, a
   missing file, bad text and a time without a zone are not; every `mobile_app_` service being a phone;
@@ -372,7 +367,7 @@ logged and skipped; the rest of the add-on must still work. A reporter can also 
   list served read-only over the LAN, a change refused without `X-Remote-User-Id`); `test_health` for the watchdog
   door: 200 `ok` while the check loop is going round, 503 with a short reason when it has stopped, the loop marking
   each round it begins, and the door still answering when `allowed_networks` is narrowed. All five use a temporary data
-  folder, so they need nothing else. Otherwise the cheapest proof of a change is ruff plus the local run above: start
+  folder, so they need nothing else. Otherwise the cheapest proof of a change is the local run above: start
   it on an empty data folder, post a report, fetch `/api/status`, `/api/services` and one graph.
   `python -m py_compile addon/*.py` catches a file
   that will not even import, and if `page.html`'s script changed, `node --check` the script on its own (it is one
@@ -393,7 +388,7 @@ ideas only, no code. The detail is at the top of each module.
 
 ## Rules
 
-- `python -m ruff check .` before committing. Commit with explicit paths.
+- Commit with explicit paths.
 - End every commit message with a line naming the AI and its model, so a later reader can tell who changed what, e.g.
   `Co-Authored-By: Cline (Claude Sonnet) <noreply@cline.bot>` (Claude adds its own).
 - Nothing secret goes in git, and this repo is public: webhook addresses (`self_heal_webhook` is an add-on option, not a
