@@ -8,11 +8,11 @@ in front of the running checks at once, so nothing needs a restart. Each check r
   `expect`), and, when the check gives them, its text holds `good_text` and not `bad_text` (as a note check reads them,
   over the first 64 KB of the page); dns: a DNS server answers a name;
 - push: something else reports in at /api/push/<code>?status=up&msg=..., and silence longer than `every` = down;
-- machine (Home watch's own): one of its machines reported within `quiet` seconds (15 min if not set) with no problem.
+- machine (Home watch's own): a machine (settings.json's machines_url, problems.py) reported within `quiet` seconds (15 min if not set) with no problem.
   A machine check may also name a `host`: each round it then pings that address the way a ping check does, and is down
   when the address does not answer ("Not on the network") or answers but the report is stale ("On the network, but its
   reporter stopped sending"); its response time is then the ping's.
-- note (Home watch's own): one of its machines carries a note with the check's `label`, and the note's text says what
+- note (Home watch's own): one of those machines carries a note with the check's `label`, and the note's text says what
   the check expects: it must hold `good_text` and must not hold `bad_text`, both plain case-insensitive substrings.
   bad_text is looked for first, so "not answering" can be bad while "answering" is good. A report older than `quiet`
   seconds (900 by default) is down, since the machine has stopped saying anything.
@@ -99,8 +99,8 @@ machine = None  # watch.py sets this: machine id -> its latest report (or None)
 heal_script = HEAL_SCRIPT  # watch.py sets this from settings.json
 heal_containers = {}  # {app: container name}: watch.py sets this from settings.json; restarted through Docker
 healed = {}  # {app: when its container was last restarted}
-holds = {}  # {app: (until, why)}: apps a reporter asked self-heal to leave alone (hold_heal); see hold()
-HOLD_FOR = 900  # seconds a hold lasts; a reporter sends it again with every report while it still applies
+holds = {}  # {app: (until, why)}: apps another program asked self-heal to leave alone; see hold()
+HOLD_FOR = 900  # seconds a hold lasts; the program says it again while it still applies
 HEAL_COOLDOWN = 900  # seconds between two restarts of one app, as the Home Assistant script's 15 min wait
 DOCKER_SOCKET = '/var/run/docker.sock'
 samples = {}  # check id -> [ok, checks, ms total, ms count] since the last row was written
@@ -453,13 +453,6 @@ def validate(raw, current=None):
         if not good and not bad:
             errors['good_text'] = 'Give the text the note should contain, or the text it must not contain.'
     # a push check needs nothing beyond the common fields: something else calls its path
-    if kind not in ('machine', 'note'):
-        asked = _text(raw, 'machine', 60)
-        mid = machine_slug(asked)
-        if asked and not mid:
-            errors['machine'] = 'Use lowercase letters, digits and hyphens for a machine id.'
-        elif mid:
-            out['machine'] = mid
     if _flag(raw, 'off_ok'):
         out['off_ok'] = True
     if _flag(raw, 'heal'):
@@ -748,7 +741,7 @@ def check_push(m):
 
 
 def check_machine(m):
-    """One of Home watch's own machines reported within `quiet` seconds (900 if not set) and with no problem in its
+    """A machine (machines_url, problems.py) reported within `quiet` seconds (900 if not set) and with no problem in its
     report. With a `host`, it also pings that address every round, the way a ping check does: down when the address
     does not answer, and down when it answers but the report is stale. Its response time is then the ping's."""
     got = machine(m['machine']) if machine else None
@@ -768,7 +761,7 @@ def check_machine(m):
 
 
 def check_note(m):
-    """One of Home watch's own machines is still reporting, and the note its report carries says what this check
+    """A machine (machines_url, problems.py) is still reporting, and the note its report carries says what this check
     expects. `label` names the note exactly; `good_text` and `bad_text` are plain, case-insensitive substrings of its
     text. bad_text is looked for first, so "not answering" can be bad while "answering" is good. A report older than
     `quiet` seconds (900 by default) is down, since the machine has stopped saying anything."""
@@ -904,9 +897,9 @@ def heal_container(m, state, options, note, now=None):
 
 
 def hold(asked, now=None):
-    """A report's hold_heal, {app: why}: self-heal leaves those apps alone for HOLD_FOR seconds. A reporter that knows
+    """{app: why}: self-heal leaves those apps alone for HOLD_FOR seconds from `now`. A program that knows
     an app cannot work (its USB stick is unplugged, say) sends it, so a down check doesn't restart the app over and
-    over for nothing. App names are slugged the way a check's app is."""
+    over for nothing (a "hold" line, problems.py). App names are slugged the way a check's app is."""
     if not isinstance(asked, dict):
         return
     now = time.time() if now is None else now
@@ -929,8 +922,8 @@ def held(app, now=None):
 def heal(m, state, detail, options, note):
     """Post the message Home Assistant's self-heal automation reads, naming the script it should run
     (settings.json's heal_script with {app} filled in). Only when the add-on's self_heal option is on.
-    An app listed in heal_containers is restarted through Docker instead (heal_container). An app a reporter
-    put on hold (hold_heal) is left alone while it goes down."""
+    An app listed in heal_containers is restarted through Docker instead (heal_container). An app
+    another program put on hold is left alone while it goes down."""
     why = held(app_name(m))
     if why and state == 'down':
         note(f"self-heal holds off on {m['name']}: {why}")

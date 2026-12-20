@@ -4,10 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home watch</title>
-<!-- Five views: everything at a glance, one device's page (click its card or one of its checks), one check's page
-     (click a check on a device's page, or one with no device), and the Checks and Machines screens that edit the add-on's
-     own lists. One card per machine is Beszel's layout (MIT); the heartbeat bars, 24 h / 30 day / year uptime and
-     outage list are Uptime Kuma's (MIT). Plain SVG, no libraries. -->
+<!-- Three views: everything at a glance, one check's page, and the Checks screen that edits the list. The heartbeat bars,
+     24 h / 30 day / year uptime and outage list are Uptime Kuma's (MIT). Plain SVG, no libraries. -->
 <style>
 :root { --bg:#f6f7f9; --card:#fff; --text:#1d2330; --dim:#6b7280; --line:#e3e6eb; --ok:#1f9d55; --bad:#d64545; --warn:#c98a00;
         --c1:#2f6fde; --c2:#e07a1f; --c3:#8a4fd8; --hover:#eef2fb; --none:#eceef1; }
@@ -25,15 +23,8 @@ button { font:inherit; }
 .problems { background:var(--card); border-left:4px solid var(--bad); padding:10px 14px; border-radius:6px; margin-bottom:16px; }
 .problems.none { border-left-color:var(--ok); }
 .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; }
-.grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px; }
-.card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; cursor:pointer; }
-.card:hover { border-color:var(--c1); }
-.card h3 { font-size:15px; margin:0 0 6px; display:flex; align-items:center; gap:8px; }
-.card h3 .go { margin-left:auto; color:var(--dim); font-weight:normal; }
 .dot { width:10px; height:10px; border-radius:50%; background:var(--ok); flex:none; }
 .dot.bad { background:var(--bad); } .dot.quiet { background:var(--warn); } .dot.wait { background:var(--line); }
-.nums { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; }
-.nums div { font-size:12px; color:var(--dim); } .nums b { display:block; font-size:15px; color:var(--text); }
 .when { font-size:12px; color:var(--dim); margin-top:6px; }
 .svc { display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:12px; }
 .svc section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
@@ -64,13 +55,7 @@ svg { width:100%; height:140px; display:block; }
 .out tr:first-child td { border-top:none; }
 .out .d { color:var(--dim); } .out .now { color:var(--bad); font-weight:600; }
 .empty { color:var(--dim); }
-.scroll { max-height:320px; overflow:auto; }
-.procs td:last-child { text-align:right; width:70px; }
-pre.log { margin:0; font:12px/1.45 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
-.logs .row { cursor:default; }
-.logs .row input { margin:0 2px 0 0; flex:none; }
-.logs .row .u { width:auto; font-size:12px; }
-.logbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:10px; padding-top:10px; border-top:1px solid var(--line); }
+.logbar { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .logbar select { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); }
 .logbar button { border:1px solid var(--c1); background:var(--c1); color:#fff; padding:6px 14px; border-radius:6px; cursor:pointer; }
 .logbar button:disabled { opacity:.5; cursor:default; }
@@ -98,47 +83,23 @@ pre.log { margin:0; font:12px/1.45 ui-monospace, Consolas, monospace; white-spac
 .form .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .formbar { display:flex; gap:8px; align-items:center; }
 .pushbox { border-left:4px solid var(--c1); margin-top:12px; }
-.pushbox code, .help code { font:12px ui-monospace, Consolas, monospace; word-break:break-all; user-select:all; }
-.pushbox pre, .help pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; overflow:auto; font:12px/1.45 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
-.help { margin-top:12px; }
-.help summary { cursor:pointer; font-weight:600; }
+.pushbox code { font:12px ui-monospace, Consolas, monospace; word-break:break-all; user-select:all; }
+.pushbox pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; overflow:auto; font:12px/1.45 ui-monospace, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
 @media (max-width:420px) { .charts, .svc, .form .two { grid-template-columns:1fr; } main { padding:12px; } .chk { flex-wrap:wrap; } }
 </style>
 </head>
 <body>
 <main>
 <div id="home">
-  <header><h1>Home watch</h1><button class="back" id="gomachines">Machines</button><button class="back" id="gochecks">Checks</button></header>
+  <header><h1>Home watch</h1><button class="back" id="gochecks">Checks</button></header>
   <div id="problems" class="problems none">Loading...</div>
-  <h2 class="sec">Devices</h2>
-  <div id="grid" class="grid"></div>
   <h2 class="sec">Services <span class="when" style="font-weight:normal">(bars = its latest checks, newest on the right; % = up in the last day)</span></h2>
   <div id="svc" class="svc"></div>
   <h2 class="sec">Outages, last 7 days</h2>
   <div class="panel" id="hout"></div>
-  <h2 class="sec">Logs <span class="when" style="font-weight:normal">(system logs the machines sent in, and Home watch's own)</span></h2>
-  <div class="panel" id="hlogs"><span class="empty">Loading...</span></div>
-</div>
-
-<div id="device" hidden>
-  <header><button class="back">&#8249; Back</button><h1 id="dname"></h1></header>
-  <div id="dproblems" class="problems none"></div>
-  <div class="when" id="dwhen" style="margin:-8px 0 12px"></div>
-  <div id="facts" class="facts panel"></div>
-  <div id="dnoteswrap" hidden><h2 class="sec">Notes</h2>
-    <div class="panel" id="dnotes"></div></div>
-  <div id="dsvcwrap"><h2 class="sec">Checks on this device</h2><div class="panel" id="dsvc"></div>
-    <h2 class="sec">Outages, last 30 days</h2><div class="panel" id="dout"></div></div>
-  <div id="dprocwrap"><h2 class="sec">Programs <span class="when" style="font-weight:normal">(share of the CPU over the last 5 minutes)</span></h2>
-    <div class="panel scroll"><table class="out procs" id="dproc"></table></div></div>
-  <div id="dwritewrap" hidden><h2 class="sec">Wrote most <span class="when" style="font-weight:normal">(to its drives, last 24 hours)</span></h2>
-    <div class="panel"><table class="out procs" id="dwrite"></table></div></div>
-  <div id="dlogwrap" hidden><h2 class="sec">Log <span class="when" style="font-weight:normal">(newest at the bottom)</span></h2>
-    <div class="panel scroll" id="dlogbox"><pre class="log" id="dlog"></pre></div></div>
-  <div class="split"><h2>Graphs</h2>
-    <div class="ranges"><button data-d="1" class="on">Day</button> <button data-d="7">Week</button> <button data-d="30">Month</button> <button data-d="365">Year</button></div>
-  </div>
-  <div id="charts" class="charts"></div>
+  <h2 class="sec">Log <span class="when" style="font-weight:normal">(every alert and self-heal, and anything that went wrong)</span></h2>
+  <div class="panel logbar"><select id="logdays" title="How far back the download goes"><option value="1">Today</option><option value="3">Last 3 days</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option><option value="0">Everything</option></select>
+    <button id="loggo">Download</button></div>
 </div>
 
 <div id="check" hidden>
@@ -194,11 +155,6 @@ pre.log { margin:0; font:12px/1.45 ui-monospace, Consolas, monospace; white-spac
       </div>
       <label class="check" id="l_off_ok"><input type="checkbox" id="f_off_ok">
         <span>Treat "not answering" as off (normal for this device), not down. It is not counted against uptime.</span></label>
-      <label id="l_device">Device page (optional)
-        <input type="text" id="f_device" list="cmachinelist" maxlength="60" autocomplete="off" placeholder="nas">
-        <span class="hint">Also show this check on that machine's page. Type its id (lowercase letters, digits, hyphens).</span>
-        <span class="err" id="e_device"></span>
-      </label>
       <label class="check" id="l_heal"><input type="checkbox" id="f_heal">
         <span>Let Home Assistant self-heal it: a webhook names the script to run when it goes down or comes back.</span></label>
       <label id="l_app" hidden>App for self-heal
@@ -217,109 +173,13 @@ pre.log { margin:0; font:12px/1.45 ui-monospace, Consolas, monospace; white-spac
     <button type="button" id="cnewcode">Make a new code</button>
     <span class="hint">A new code makes the old URL stop working.</span>
   </div>
-  <details class="help panel" id="chelp">
-    <summary>Make your own reporter</summary>
-    <p>Any machine can post its own report every 5 minutes. Send JSON to <code>/report</code> on port 8790
-      (<code>http://homeassistant.local:8790/report</code>):</p>
-    <pre>{
-  "machine": "example", "name": "Example machine", "kind": "linux",
-  "metrics": {"cpu": 12.5, "mem": 40, "disk_used_pct": 55},
-  "counters": {"disk_read_bytes": 1000000, "disk_write_bytes": 2000000,
-               "net_rx_bytes": 3000000, "net_tx_bytes": 4000000},
-  "cpu_ticks": [1000, 500],
-  "problems": {},
-  "notes": {"Backup": "last run 2 hours ago"}
-}</pre>
-    <p><code>machine</code> is the id a check watches (lowercase letters, digits, hyphens); <code>name</code> and
-      <code>kind</code> are labels. <code>metrics</code> holds the numbers shown on the page. <code>counters</code> are
-      raw totals since boot: Home Watch works out the amounts from one report to the next. <code>cpu_ticks</code> is
-      <code>[total, idle]</code>. Put anything only the machine can see in <code>problems</code> (a drive health warning,
-      for example) and it shows as a problem on the page. <code>notes</code> is <code>{label: text}</code> for short
-      lines the machine wants shown (a backup's last run, say): information only, at most 12, never a problem or an
-      alert. Each report replaces them, and a report without them clears them.</p>
-    <pre>curl -X POST http://homeassistant.local:8790/report -H "Content-Type: application/json" \
-  -d '{"machine":"example","name":"Example machine","kind":"linux","metrics":{"cpu":12.5,"mem":40},"counters":{},"cpu_ticks":[1000,500],"problems":{},"notes":{}}'</pre>
-  </details>
 </div>
-<div id="machines" hidden>
-  <header><button class="back">&#8249; Back</button><h1>Machines</h1></header>
-  <div id="mmsg" class="problems none" hidden></div>
-  <div class="panel" id="mlist"><span class="empty">Loading...</span></div>
-  <div id="mformwrap" hidden>
-    <h2 class="sec" id="mformtitle">Edit machine</h2>
-    <form id="mform" class="panel form" novalidate>
-      <input type="hidden" id="mf_id">
-      <label id="ml_name">Shown name
-        <input type="text" id="mf_name" maxlength="60" autocomplete="off" placeholder="Workstation">
-        <span class="hint">What the page calls it. Blank = the name the machine reports.</span>
-        <span class="err" id="me_name"></span>
-      </label>
-      <div class="two">
-        <label id="ml_temp">Temperature limit (C)
-          <input type="number" id="mf_temp" min="1" max="150" step="any">
-          <span class="hint" id="mh_temp"></span>
-          <span class="err" id="me_temp"></span>
-        </label>
-        <label id="ml_mem">Memory limit (%)
-          <input type="number" id="mf_mem" min="1" max="100" step="any">
-          <span class="hint" id="mh_mem"></span>
-          <span class="err" id="me_mem"></span>
-        </label>
-      </div>
-      <div class="two">
-        <label id="ml_disk_used_pct">Disk space limit (%)
-          <input type="number" id="mf_disk_used_pct" min="1" max="100" step="any">
-          <span class="hint" id="mh_disk_used_pct"></span>
-          <span class="err" id="me_disk_used_pct"></span>
-        </label>
-        <label id="ml_cpu_busy">CPU busy limit (%)
-          <input type="number" id="mf_cpu_busy" min="1" max="100" step="any">
-          <span class="hint" id="mh_cpu_busy"></span>
-          <span class="err" id="me_cpu_busy"></span>
-        </label>
-        <label id="ml_drive_temp">Drive temperature limit (C)
-          <input type="number" id="mf_drive_temp" min="1" max="150" step="any">
-          <span class="hint" id="mh_drive_temp"></span>
-          <span class="err" id="me_drive_temp"></span>
-        </label>
-        <label id="ml_drive_wear">Drive wear limit (% of its life used)
-          <input type="number" id="mf_drive_wear" min="1" max="100" step="any">
-          <span class="hint" id="mh_drive_wear"></span>
-          <span class="err" id="me_drive_wear"></span>
-        </label>
-      </div>
-      <span class="hint">Leave a limit blank to use the default. Memory and CPU count only when over the limit for an hour, drive temperature for 15 minutes.</span>
-      <div class="formbar"><button type="submit" class="primary" id="msave">Save machine</button>
-        <button type="button" id="mcancel">Cancel</button></div>
-    </form>
-  </div>
-</div>
-
 <datalist id="cgrouplist"></datalist>
 <datalist id="cmachinelist"></datalist>
 <datalist id="cnotelist"></datalist>
 </main>
 <script>
-const CHARTS = [
-  ['CPU', '%', [['cpu', 'CPU']], 100],
-  ['Memory', '%', [['mem', 'Used'], ['swap', 'Swap']], 100],
-  ['Temperature', 'C', [['temp', 'CPU / board'], ['gpu_temp', 'Graphics'], ['drive_temp', 'Drive']]],
-  ['Drive writes and reads', 'MB per 5 min', [['disk_write_mb', 'Written'], ['disk_read_mb', 'Read']]],
-  ['Network', 'MB per 5 min', [['net_rx_mb', 'In'], ['net_tx_mb', 'Out']]],
-  ['Drive space used', '%', [['disk_used_pct', 'Used']], 100],
-  ['Graphics card', '% / W', [['gpu_use', 'Busy %'], ['gpu_power', 'Watts']]],
-  ['Wi-Fi devices', '', [['wifi_clients', 'Connected']]],
-  ['Load', '', [['load', 'Load']]],
-];
 const CHECK_CHARTS = [['Response time', 'ms', [['ms', 'Average']]], ['Checks passed', '%', [['up', 'Passed']], 100]];
-// Everything a device can report, in the order the device page lists it.
-const FACTS = [
-  ['cpu', 'CPU', '%'], ['mem', 'Memory used', '%'], ['swap', 'Swap used', '%'], ['load', 'Load', ''],
-  ['temp', 'Temperature', ' C'], ['gpu_temp', 'Graphics temp', ' C'], ['gpu_use', 'Graphics busy', '%'],
-  ['gpu_power', 'Graphics power', ' W'], ['drive_temp', 'Drive temp', ' C'], ['drive_wear', 'Drive wear', '%'], ['disk_used_pct', 'Space used', '%'],
-  ['disk_free_gb', 'Space free', ' GB'], ['disk_write_mb', 'Written, last 5 min', ' MB'], ['disk_read_mb', 'Read, last 5 min', ' MB'],
-  ['net_rx_mb', 'Network in, 5 min', ' MB'], ['net_tx_mb', 'Network out, 5 min', ' MB'], ['wifi_clients', 'Wi-Fi devices', ''],
-];
 const TYPES = {ping: 'Answers pings', port: 'Port open', http: 'Web page answers', dns: 'Answers DNS', push: 'Reports in', machine: 'Device reports in', note: 'Note reads right'};
 // The Checks screen: every field a type reads, with its one-line hint, and the fields each type shows.
 const TYPE_LIST = [['ping', 'Ping'], ['port', 'TCP port'], ['http', 'Web page'], ['dns', 'DNS'],
@@ -352,39 +212,24 @@ const FIELDS = {
 };
 const TYPE_DEFAULTS = {ping: {every: 60, retries: 2}, port: {every: 60, retries: 2}, http: {every: 60, retries: 2},
   dns: {every: 60, retries: 2}, dyndns: {every: 1800, retries: 2}, machine: {every: 60, retries: 2, quiet: 900}, note: {every: 60, retries: 2}, push: {every: 300, retries: 0}};
-const LOG_RANGES = [['1', 'Today'], ['3', 'Last 3 days'], ['7', 'Last 7 days'], ['14', 'Last 14 days'], ['0', 'All kept']];
 let days = 1, status = null, svc = null, outs = [], inside = false;
-let lg = {logs: []}, logPick = new Set(), logDays = '1';
 let chk = null, chkEditing = false, draft = {}, pushId = null;
-let mach = null, machEditing = false, machLoading = false;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago = s => s < 120 ? 'just now' : s < 7200 ? Math.round(s/60) + ' min ago' : s < 172800 ? Math.round(s/3600) + ' h ago' : Math.round(s/86400) + ' days ago';
 const took = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s/60) + ' min' : s < 172800 ? (Math.round(s/360) / 10) + ' h' : Math.round(s/86400) + ' days';
 const fmt = (v, u) => v == null ? '-' : (Math.round(v * 10) / 10) + u;
 const pct = v => v == null ? '-' : (v >= 99.995 ? '100' : v.toFixed(v >= 99 ? 2 : 1)) + '%';
-const upFor = h => h == null ? '-' : h < 48 ? fmt(h, ' h') : fmt(h / 24, ' days');
 const when = t => new Date(t * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
 const route = () => {
   const h = decodeURIComponent(location.hash.slice(1));
-  return h === 'checks:' ? ['checks', ''] : h === 'machines:' ? ['machines', ''] :
-    h.startsWith('check:') ? ['check', h.slice(6)] : h ? ['device', h] : ['home', ''];
+  return h === 'checks:' ? ['checks', ''] : h.startsWith('check:') ? ['check', h.slice(6)] : ['home', ''];
 };
-const probsOf = id => Object.entries(status.problems || {}).filter(([k]) => k.startsWith(id + '-'));
 const go = (view, id) => {
   inside = true;
-  location.hash = view === 'checks' ? 'checks:' : view === 'machines' ? 'machines:' :
-    view === 'check' ? 'check:' + encodeURIComponent(id) : encodeURIComponent(id);
+  location.hash = view === 'checks' ? 'checks:' : 'check:' + encodeURIComponent(id);
   window.scrollTo(0, 0);
 };
-// The order and the names come from settings.json on the hub (machines); anything it doesn't name goes last, by id.
-const placeOf = id => { const i = (status.order || []).indexOf(id); return i < 0 ? status.order.length + 1e6 : i; };
-const nameOf = id => (status.labels || {})[id] || (status.machines[id] || {}).name || id;
-
-function dotOf(id) {
-  const m = status.machines[id], quiet = status.now - m.last;
-  return quiet > status.silent_hours * 3600 ? 'quiet' : probsOf(id).length || svc.monitors.some(s => s.machine === id && s.state === 'down') ? 'bad' : '';
-}
 const checkDot = m => m.state === 'up' ? '' : m.state === 'down' ? 'bad' : m.state === 'pending' ? 'quiet' : 'wait';
 // A check's id is its identity (history, outages, push code); its name is only the label shown, so it can be renamed.
 // Uptime Kuma's heartbeat bar: one bar per check result [time, state, detail, ms], newest on the right, empty slots
@@ -399,12 +244,10 @@ const beats = (id, n) => {
 };
 const strip = id => '<span class="strip">' + beats(id, 30) + '</span>';
 
-// A check's row. On the main page a check that belongs to a device opens that device; anywhere else it opens the check.
-function serviceRow(m, toDevice) {
+function serviceRow(m) {
   const tip = m.state === 'up' ? 'Up' : m.state === 'waiting' ? 'Waiting for its first report' : m.state + (m.detail ? ': ' + m.detail : '');
-  const dev = toDevice && m.machine && status.machines[m.machine];
   const up = (svc.uptime[m.id] || {}).d1;
-  return '<div class="row" ' + (dev ? 'data-dev="' + esc(m.machine) : 'data-check="' + esc(m.id)) + '" title="' + esc(tip) + '">' +
+  return '<div class="row" data-check="' + esc(m.id) + '" title="' + esc(tip) + '">' +
     '<span class="dot ' + checkDot(m) + '"></span><span class="n">' + esc(m.name) + '</span>' + strip(m.id) +
     '<span class="u">' + (m.state === 'down' ? 'down' : m.state === 'off' ? 'off' : pct(up)) + '</span></div>';
 }
@@ -417,67 +260,16 @@ function outageTable(list, showName) {
 }
 
 async function load() {
-  [status, svc, outs, lg] = await Promise.all(['api/status', 'api/services', 'api/outages?days=365', 'api/logs'].map(u => fetch(u).then(r => r.json())));
+  [status, svc, outs] = await Promise.all(['api/status', 'api/services', 'api/outages?days=365'].map(u => fetch(u).then(r => r.json())));
   show();
   if (route()[0] === 'checks' && !chkEditing) loadChecks();
-  if (route()[0] === 'machines' && !machEditing) loadMachines();
-}
-
-// The Logs section: tick All or some machines, pick how far back, download. The hub cuts by each line's own time and
-// sends one .log for one machine, or a .zip with one .log per machine for several.
-function logs() {
-  const list = lg.logs || [];
-  if (!list.length) { $('hlogs').innerHTML = '<span class="empty">No logs kept yet.</span>'; return; }
-  $('hlogs').innerHTML = '<div class="logs">' + list.map(l =>
-    '<label class="row"><input type="checkbox" data-log="' + esc(l.id) + '"' + (logPick.has(l.id) ? ' checked' : '') + '>' +
-    '<span class="n">' + esc(l.name) + '</span><span class="u">' + (l.last ? 'Last entry ' + when(l.last) : 'Nothing yet') + '</span></label>').join('') +
-    '<div class="logbar"><label class="row"><input type="checkbox" id="logall"> All</label>' +
-    '<select id="logdays" title="How far back the download goes">' + LOG_RANGES.map(([v, t]) =>
-      '<option value="' + v + '"' + (v === logDays ? ' selected' : '') + '>' + t + '</option>').join('') + '</select>' +
-    '<button id="loggo">Download</button></div></div>';
-  const boxes = [...$('hlogs').querySelectorAll('input[data-log]')], all = $('logall');
-  const syncAll = () => { all.checked = boxes.length > 0 && boxes.every(b => b.checked); };
-  boxes.forEach(b => b.onchange = () => {
-    if (b.checked) logPick.add(b.dataset.log); else logPick.delete(b.dataset.log);
-    syncAll();
-  });
-  all.onchange = () => boxes.forEach(b => {
-    b.checked = all.checked;
-    if (all.checked) logPick.add(b.dataset.log); else logPick.delete(b.dataset.log);
-  });
-  syncAll();
-  $('logdays').onchange = e => { logDays = e.target.value; };
-  $('loggo').onclick = downloadLogs;
-}
-
-async function downloadLogs() {
-  if (!logPick.size) { alert('Tick All, or at least one log, first.'); return; }
-  $('loggo').disabled = true;
-  try {
-    const url = 'api/logs/download?days=' + encodeURIComponent(logDays) + '&machines=' + encodeURIComponent([...logPick].join(','));
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('the hub answered ' + r.status);
-    const named = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(await r.blob());
-    a.download = named ? named[1] : 'home-watch-logs.zip';
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  } catch (e) {
-    alert('Could not download the logs: ' + e.message);
-  }
-  $('loggo').disabled = false;
 }
 
 function show() {
   const [view, id] = route();
-  const ok = view === 'device' ? status.machines[id] : view === 'check' ? svc.monitors.find(m => String(m.id) === id) : true;
-  const v = ok ? view : 'home';
-  ['home', 'device', 'check', 'checks', 'machines'].forEach(x => $(x).hidden = x !== v);
-  if (v === 'device') device(id); else if (v === 'check') check(id); else if (v === 'checks') checksView();
-  else if (v === 'machines') machinesView(); else home();
+  const v = view === 'check' && !svc.monitors.some(m => String(m.id) === id) ? 'home' : view;
+  ['home', 'check', 'checks'].forEach(x => $(x).hidden = x !== v);
+  if (v === 'check') check(id); else if (v === 'checks') checksView(); else home();
 }
 
 // ---- the Checks screen -------------------------------------------------------------------------------------------
@@ -546,8 +338,7 @@ function showErrors(errors) {
   clearErrors();
   let first = null;
   Object.entries(errors || {}).forEach(([key, msg]) => {
-    // `machine` is the watched machine on a machine check, and the optional device page everywhere else.
-    const e = key === 'machine' && !$('e_machine') ? $('e_device') : $('e_' + key);
+    const e = $('e_' + key);
     if (!e) return;
     e.textContent = msg;
     const label = e.closest('label');
@@ -568,9 +359,7 @@ function fieldInput(key) {
 }
 
 function noteLabels(mid) {
-  const row = ((chk && chk.machines) || []).find(x => x.id === mid);
-  if (row && row.notes) return row.notes;
-  return Object.keys(((status && status.machines[mid]) || {}).notes || {});
+  return (((chk && chk.machines) || []).find(x => x.id === mid) || {}).notes || [];
 }
 
 function fillNoteList() {
@@ -588,7 +377,6 @@ function renderType() {
   }).join('') + (type === 'machine' ? '<span class="hint">Green only when the device answers the ping (if a host is set) AND its reporter has sent within the quiet time. Without a host it only watches the reports.</span>' : '') +
     (type === 'note' ? '<span class="hint">Green only when the machine has reported within 15 minutes and the note holds the good text (and not the bad text).</span>' : '') +
     (type === 'push' && draft.push ? '<span class="hint">Current push path: <code>' + esc(draft.push) + '</code></span>' : '');
-  $('l_device').hidden = type === 'machine' || type === 'note';
   if (type === 'note' && $('f_machine')) {
     $('f_machine').addEventListener('input', fillNoteList);
     fillNoteList();
@@ -607,7 +395,6 @@ function openForm(m) {
   $('f_every').value = m ? (m.every == null ? TYPE_DEFAULTS[type].every : m.every) : TYPE_DEFAULTS[type].every;
   $('f_retries').value = m ? (m.retries == null ? TYPE_DEFAULTS[type].retries : m.retries) : TYPE_DEFAULTS[type].retries;
   $('f_off_ok').checked = !!(m && m.off_ok);
-  $('f_device').value = m && m.type !== 'machine' && m.type !== 'note' ? (m.machine || '') : '';
   $('f_heal').checked = !!(m && m.heal);
   $('f_app').value = m && m.app ? m.app : '';
   $('l_app').hidden = !$('f_heal').checked;
@@ -666,8 +453,7 @@ function validateForm() {
     if (!text('label')) errors.label = "The note's label, exactly as the machine sends it.";
     if (!text('good_text') && !text('bad_text')) errors.good_text = 'Give the text the note should contain, or the text it must not contain.';
   }
-  const dev = type === 'machine' || type === 'note' ? '' : $('f_device').value.trim();
-  if (dev && !/^[a-z0-9-]+$/.test(dev)) errors.machine = 'Use lowercase letters, digits and hyphens for a machine id.';
+
   const app = $('f_app').value.trim();
   if ($('f_heal').checked && app && !/^[a-z0-9_]+$/i.test(app)) errors.app = 'Use letters, digits and underscores.';
   return errors;
@@ -679,7 +465,7 @@ function formPayload() {
     name: $('f_name').value.trim(), group: $('f_group').value.trim(), type,
     every: $('f_every').value, retries: $('f_retries').value,
     off_ok: $('f_off_ok').checked, heal: $('f_heal').checked, app: $('f_app').value.trim(),
-    machine: type === 'machine' || type === 'note' ? ($('f_machine') ? $('f_machine').value.trim() : '') : $('f_device').value.trim(),
+    machine: $('f_machine') ? $('f_machine').value.trim() : '',
   };
   if ($('f_id').value) out.id = $('f_id').value;
   (TYPE_FIELDS[type] || []).forEach(key => {
@@ -744,155 +530,6 @@ async function newCode() {
   message('A new code is in place; the old push URL no longer works.', false);
 }
 
-// ---- the Machines screen -----------------------------------------------------------------------------------------
-// Every machine that has reported and every one settings.json lists, in the page's order. Saving writes settings.json
-// on the hub (every other key in it is kept) and the hub picks it up at once; forgetting drops a machine's stored data.
-const LIMIT_FIELDS = [['temp', 'temp', ' C', 150], ['mem', 'memory', '%', 100],
-  ['disk_used_pct', 'disk', '%', 100], ['cpu_busy', 'CPU', '%', 100],
-  ['drive_temp', 'drive temp', ' C', 150], ['drive_wear', 'drive wear', '%', 100]];
-
-function machinesView() {
-  if (machEditing) return;
-  if (!mach) { loadMachines(); return; }
-  renderMachines();
-}
-
-async function loadMachines() {
-  if (machLoading) return;
-  machLoading = true;
-  try {
-    const r = await fetch('api/machines');
-    if (!r.ok) throw new Error('the hub answered ' + r.status);
-    mach = await r.json();
-    if (!machEditing) renderMachines();
-  } catch (e) {
-    $('mlist').innerHTML = '<span class="empty">Could not load the machines: ' + esc(e.message) + '</span>';
-  }
-  machLoading = false;
-}
-
-function mmessage(text, bad) {
-  const el = $('mmsg');
-  el.hidden = !text;
-  el.className = 'problems' + (bad ? '' : ' none');
-  el.textContent = text || '';
-}
-
-const defaultHint = key => {
-  const v = mach && mach.defaults ? mach.defaults[key] : null;
-  return 'Default: ' + (v == null ? 'off' : v + (LIMIT_FIELDS.find(f => f[0] === key) || [, , '%'])[2]);
-};
-const limitsLine = m => Object.entries(m.limits || {}).map(([key, v]) => {
-  const f = LIMIT_FIELDS.find(x => x[0] === key);
-  return (f ? f[1] : key) + ' ' + (+v) + (f ? f[2] : '');
-}).join(', ') || 'default limits';
-
-function renderMachines() {
-  const can = !!(mach && mach.can_edit), list = (mach && mach.machines) || [];
-  if (!can) mmessage('Viewing only: changing machines is allowed through Home Assistant\'s panel (the sidebar), which is signed in.', false);
-  if (!list.length) {
-    $('mlist').innerHTML = '<span class="empty">No machines yet. One shows here as soon as it reports.</span>';
-    return;
-  }
-  $('mlist').innerHTML = list.map((m, i) =>
-    '<div class="chk"><span class="dot ' + (m.reported ? dotOf(m.id) : 'wait') + '"></span>' +
-    '<span class="n"><b>' + esc(m.name) + '</b><small>' + esc(m.id) + ' &middot; ' +
-    (m.reported ? 'last report ' + ago(status.now - m.last) : 'has not reported yet') + ' &middot; ' +
-    esc(limitsLine(m)) + '</small></span>' +
-    (can ? '<button type="button" data-mup="' + esc(m.id) + '"' + (i === 0 ? ' disabled' : '') + ' title="Move up">&#8593;</button>' +
-      '<button type="button" data-mdown="' + esc(m.id) + '"' + (i === list.length - 1 ? ' disabled' : '') + ' title="Move down">&#8595;</button>' +
-      '<button type="button" data-medit="' + esc(m.id) + '">Edit</button>' +
-      '<button type="button" class="danger" data-mforget="' + esc(m.id) + '">Forget</button>' : '') +
-    '</div>').join('');
-}
-
-function openMachine(m) {
-  machEditing = true;
-  $('mf_id').value = m.id;
-  $('mformtitle').textContent = 'Edit ' + m.name;
-  $('mf_name').value = m.label || '';
-  LIMIT_FIELDS.forEach(([key]) => {
-    $('mf_' + key).value = m.limits && m.limits[key] != null ? +m.limits[key] : '';
-    $('mh_' + key).textContent = defaultHint(key);
-  });
-  clearMachineErrors();
-  mmessage('', false);
-  $('mformwrap').hidden = false;
-  $('mf_name').focus();
-}
-
-function clearMachineErrors() {
-  document.querySelectorAll('#mform .err').forEach(e => { e.textContent = ''; });
-  document.querySelectorAll('#mform label.bad').forEach(l => l.classList.remove('bad'));
-}
-
-function showMachineErrors(errors) {
-  clearMachineErrors();
-  Object.entries(errors || {}).forEach(([key, msg]) => {
-    const e = $('me_' + key);
-    if (!e) return;
-    e.textContent = msg;
-    const label = e.closest('label');
-    if (label) label.classList.add('bad');
-  });
-}
-
-function machineErrors() {
-  const errors = {};
-  if ($('mf_name').value.trim().length > 60) errors.name = 'Keep the name to 60 characters or fewer.';
-  LIMIT_FIELDS.forEach(([key, , , high]) => {
-    const raw = $('mf_' + key).value.trim();
-    if (raw === '') return;
-    const n = Number(raw);
-    if (!isFinite(n) || n < 1 || n > high) errors[key] = 'Use a number from 1 to ' + high + ', or leave it blank for the default.';
-  });
-  return errors;
-}
-
-async function saveMachine(e) {
-  e.preventDefault();
-  const errors = machineErrors();
-  if (Object.keys(errors).length) { showMachineErrors(errors); mmessage('Please fix the fields marked.', true); return; }
-  const payload = {id: $('mf_id').value, name: $('mf_name').value.trim(), limits: {}};
-  LIMIT_FIELDS.forEach(([key]) => {
-    const raw = $('mf_' + key).value.trim();
-    if (raw !== '') payload.limits[key] = raw;
-  });
-  const r = await fetch('api/machines/save', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(payload)});
-  const got = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    showMachineErrors(got.fields || {});
-    mmessage(got.fields && got.fields.id ? got.fields.id : got.error || 'The hub refused the change.', true);
-    return;
-  }
-  machEditing = false;
-  $('mformwrap').hidden = true;
-  clearMachineErrors();
-  await load();
-  await loadMachines();
-  mmessage('Saved.', false);
-}
-
-async function moveMachine(id, by) {
-  const r = await fetch('api/machines/move', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id, by})});
-  if (!r.ok) { mmessage('Could not move that machine.', true); return; }
-  await load();
-  await loadMachines();
-}
-
-async function forgetMachine(id) {
-  const m = ((mach && mach.machines) || []).find(x => x.id === id);
-  if (!confirm('Forget "' + (m ? m.name : 'this machine') + '"? Its stored history, programs and logs are deleted.')) return;
-  const r = await fetch('api/machines/forget', {method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({id})});
-  if (!r.ok) { mmessage('Could not forget that machine.', true); return; }
-  await load();
-  await loadMachines();
-  mmessage('Forgot' + (m ? ' ' + m.name : '') + '.', false);
-}
-
 function home() {
   document.title = 'Home watch';
   const down = svc.monitors.filter(m => m.state === 'down');
@@ -900,49 +537,10 @@ function home() {
     .concat(down.map(m => '<div><b>' + esc(m.name) + ':</b> down' + (m.detail ? ' (' + esc(m.detail) + ')' : '') + '</div>'));
   $('problems').className = 'problems' + (lines.length ? '' : ' none');
   $('problems').innerHTML = lines.length ? lines.join('') : 'Everything looks fine.';
-  const ids = Object.keys(status.machines).sort((a, b) => placeOf(a) - placeOf(b) || a.localeCompare(b));
-  $('grid').innerHTML = ids.map(id => {
-    const m = status.machines[id], x = m.metrics || {};
-    return '<div class="card" data-dev="' + esc(id) + '"><h3><span class="dot ' + dotOf(id) + '"></span>' + esc(nameOf(id)) + '<span class="go">&#8250;</span></h3>' +
-      '<div class="nums"><div>CPU<b>' + fmt(x.cpu, '%') + '</b></div><div>Memory<b>' + fmt(x.mem, '%') + '</b></div>' +
-      '<div>Temp<b>' + fmt(x.temp ?? x.gpu_temp, ' C') + '</b></div><div>Space used<b>' + fmt(x.disk_used_pct, '%') + '</b></div>' +
-      '<div>Written<b>' + fmt(x.disk_write_mb, ' MB') + '</b></div><div>Up<b>' + upFor(x.uptime_h) + '</b></div></div>' +
-      '<div class="when">Last report ' + ago(status.now - m.last) + '</div></div>';
-  }).join('');
   const groups = {};
   svc.monitors.forEach(m => (groups[m.group || 'Other'] = groups[m.group || 'Other'] || []).push(m));
-  $('svc').innerHTML = Object.entries(groups).map(([g, ms]) => '<section><h3>' + esc(g) + '</h3>' + ms.map(m => serviceRow(m, true)).join('') + '</section>').join('');
+  $('svc').innerHTML = Object.entries(groups).map(([g, ms]) => '<section><h3>' + esc(g) + '</h3>' + ms.map(m => serviceRow(m)).join('') + '</section>').join('');
   $('hout').innerHTML = outageTable(outs.filter(o => o.start > status.now - 7 * 86400), true);
-  logs();
-}
-
-function device(id) {
-  const m = status.machines[id], x = m.metrics || {}, probs = probsOf(id);
-  const mine = svc.monitors.filter(s => s.machine === id), ids = new Set(mine.map(s => s.id));
-  const down = mine.filter(s => s.state === 'down');
-  $('dname').innerHTML = '<span class="dot ' + dotOf(id) + '"></span>' + esc(nameOf(id));
-  document.title = nameOf(id) + ' - Home watch';
-  const lines = probs.map(([k, [t, msg]]) => '<div>' + esc(msg) + '</div>')
-    .concat(down.map(s => '<div><b>' + esc(s.name) + ':</b> down' + (s.detail ? ' (' + esc(s.detail) + ')' : '') + '</div>'));
-  $('dproblems').className = 'problems' + (lines.length ? '' : ' none');
-  $('dproblems').innerHTML = lines.length ? lines.join('') : 'Nothing wrong here.';
-  $('dwhen').textContent = 'Last report ' + ago(status.now - m.last) + ', up ' + upFor(x.uptime_h);
-  $('facts').innerHTML = FACTS.filter(([k]) => x[k] != null).map(([k, label, u]) => '<div>' + esc(label) + '<b>' + fmt(x[k], u) + '</b></div>').join('');
-  const notes = Object.entries(Object.assign({}, m.notes || {}, m.hub_notes || {}));
-  $('dnoteswrap').hidden = !notes.length;
-  $('dnotes').innerHTML = notes.map(([label, text]) => '<div><b>' + esc(label) + ':</b> ' + esc(text) + '</div>').join('');
-  $('dsvcwrap').hidden = !mine.length;
-  $('dsvc').innerHTML = mine.map(s => serviceRow(s, false)).join('');
-  $('dout').innerHTML = outageTable(outs.filter(o => ids.has(o.id) && o.start > status.now - 30 * 86400), true);
-  const procs = m.procs || [];
-  $('dprocwrap').hidden = !procs.length;
-  $('dproc').innerHTML = procs.map(([p, v]) => '<tr><td>' + esc(p) + '</td><td>' + v.toFixed(1) + '%</td></tr>').join('');
-  const wrote = m.writers_day || [];
-  $('dwritewrap').hidden = !wrote.length;
-  $('dwrite').innerHTML = wrote.map(([p, mb]) => '<tr><td>' + esc(p) + '</td><td>' +
-    (mb >= 10000 ? (mb / 1000).toFixed(0) + ' GB' : mb >= 100 ? (mb / 1000).toFixed(1) + ' GB' : mb.toFixed(0) + ' MB') + '</td></tr>').join('');
-  deviceLog(id);
-  charts(['device', id], 'api/history?machine=' + encodeURIComponent(id), CHARTS, 'charts');
 }
 
 function check(id) {
@@ -953,12 +551,10 @@ function check(id) {
   const word = {up: 'Up', down: 'Down', off: 'Off (normal for this one)', pending: 'Not answering, trying again', waiting: 'Waiting for its first report'}[m.state] || m.state;
   $('cstate').className = 'problems' + (m.state === 'down' || m.state === 'pending' ? '' : ' none');
   $('cstate').innerHTML = '<b>' + esc(word) + '</b>' + (m.detail ? ': ' + esc(m.detail) : '') + (m.state === 'waiting' ? '' : ', for ' + since);
-  const dev = m.machine && status.machines[m.machine];
   $('cfacts').innerHTML = [['Up, last 24 h', pct(u.d1)], ['Up, last 30 days', pct(u.d30)], ['Up, last year', pct(u.d365)],
     ['Last response', m.ms ? m.ms + ' ms' : '-'], ['What it checks', TYPES[m.type] || m.type], ['Group', m.group || '-'],
     ...(m.host ? [['Address', m.host]] : [])]
     .map(([k, v]) => '<div>' + esc(k) + '<b>' + esc(v) + '</b></div>').join('') +
-    (dev ? '<div>Device<b><a href="#' + encodeURIComponent(m.machine) + '">' + esc(nameOf(m.machine)) + '</a></b></div>' : '') +
     // A push check's path, so it can be copied into whatever reports in (the code lives in push-codes.json on the hub).
     (m.push ? '<div style="grid-column:1/-1">Push path<b><code>' + esc(m.push) + '</code></b></div>' : '');
   $('cstrip').innerHTML = beats(id, 100);
@@ -966,15 +562,6 @@ function check(id) {
   $('cstripfrom').textContent = first ? beatTip(first).split(': ')[0] : '';
   $('cout').innerHTML = outageTable(outs.filter(o => String(o.id) === id), false);
   charts(['check', id], 'api/check?id=' + encodeURIComponent(id), CHECK_CHARTS, 'ccharts');
-}
-
-async function deviceLog(id) {
-  const got = await (await fetch('api/log?machine=' + encodeURIComponent(id))).json();
-  const [view, now] = route();
-  if (view !== 'device' || now !== id) return;
-  $('dlogwrap').hidden = !got.lines.length;
-  $('dlog').textContent = got.lines.join(String.fromCharCode(10));
-  $('dlogbox').scrollTop = $('dlogbox').scrollHeight;
 }
 
 async function charts(at, url, list, box) {
@@ -1006,26 +593,15 @@ function chart([title, unit, lines, fixedMax], h) {
   return '<div class="chart"><h3>' + esc(title) + '<span>' + esc(unit) + '</span></h3><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + svg + '</svg><div class="legend">' + last + '</div></div>';
 }
 
-// Clicks: a device card or a device's check opens the device; any other check opens the check's own page.
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-dev], [data-check]');
-  if (el) go(el.dataset.dev ? 'device' : 'check', el.dataset.dev || el.dataset.check);
+  const el = e.target.closest('[data-check]');
+  if (el) go('check', el.dataset.check);
 });
 document.querySelectorAll('.back').forEach(b => b.onclick = () => { if (inside) history.back(); else location.hash = ''; });
 // The Checks screen's own controls go after the generic Back handler, so they win over it.
 $('f_type').innerHTML = TYPE_LIST.map(([v, t]) => '<option value="' + v + '">' + t + '</option>').join('');
 $('gochecks').onclick = () => go('checks', '');
-$('gomachines').onclick = () => go('machines', '');
-$('mform').onsubmit = saveMachine;
-$('mcancel').onclick = () => { machEditing = false; $('mformwrap').hidden = true; clearMachineErrors(); mmessage('', false); };
-$('mlist').onclick = e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.mup) moveMachine(b.dataset.mup, -1);
-  else if (b.dataset.mdown) moveMachine(b.dataset.mdown, 1);
-  else if (b.dataset.medit) openMachine(((mach && mach.machines) || []).find(x => x.id === b.dataset.medit));
-  else if (b.dataset.mforget) forgetMachine(b.dataset.mforget);
-};
+$('loggo').onclick = () => { location.href = 'api/log/download?days=' + $('logdays').value; };
 $('cadd').onclick = () => openForm(null);
 $('ccancel').onclick = () => { chkEditing = false; $('cformwrap').hidden = true; clearErrors(); message('', false); };
 $('f_heal').onchange = () => { $('l_app').hidden = !$('f_heal').checked; };
@@ -1038,7 +614,6 @@ $('f_type').onchange = () => {
     $('f_retries').value = TYPE_DEFAULTS[type].retries;
   }
   if (type === 'machine' && !draft.quiet) draft.quiet = TYPE_DEFAULTS.machine.quiet;
-  if (type !== 'machine' && type !== 'note') $('f_device').value = draft.machine || '';
   renderType();
 };
 $('cform').onsubmit = saveCheck;
@@ -1052,9 +627,8 @@ $('clist').onclick = e => {
   else if (b.dataset.remove) removeCheck(Number(b.dataset.remove));
 };
 window.addEventListener('hashchange', () => {
-  $('charts').innerHTML = $('ccharts').innerHTML = '';
+  $('ccharts').innerHTML = '';
   if (route()[0] !== 'checks') { chkEditing = false; $('cformwrap').hidden = true; }
-  if (route()[0] !== 'machines') { machEditing = false; $('mformwrap').hidden = true; }
   if (status) show();
 });
 document.querySelectorAll('.ranges button').forEach(b => b.onclick = () => {

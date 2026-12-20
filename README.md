@@ -1,33 +1,27 @@
 # Home Watch
 
-A Home Assistant add-on that watches every machine on your home network and tells your phone when something is wrong.
+A Home Assistant add-on that checks the services on your home network and tells your phone when something is wrong.
 
-Each machine runs a small reporter every 5 minutes. Home Watch keeps a history of what they send, runs the checks (hot,
-low on space, memory full for an hour, a drive or SD card in trouble, a service not answering), shows a page in Home
-Assistant, and leaves every notice in Home Assistant's notifications and sends it to your phone. It needs no cloud
-account and nothing extra installed.
+It runs its own checks (a ping, a port, a web page, DNS, a backup that should have called in), reads the problems your
+other programs write down, shows a page in Home Assistant, and leaves every notice in Home Assistant's notifications and
+sends it to your phone. It needs no cloud account and nothing extra installed.
+
+Up to 0.26.0 it also collected each machine's health itself (cards, graphs, limits, system logs). That part is gone:
+another program now does that job and Home Watch reads the result. The git tag `addon-0.26.0` is the last version with it.
 
 ## What you get
 
-- A card per machine: CPU, memory, temperature, disk space and free space, how much it read, wrote and sent, how long
-  it has been up, and the busiest programs on Linux machines.
-- A page for each machine and each check, with graphs for a day, a week, a month or a year, % up and its outages.
-- Short notes a reporter sends along with its report, shown on the machine's page (a backup's last run, for example).
+- One place that raises alerts: your own checks, the problems other programs write, and parts of other apps that broke.
+- A page for each check, with graphs for a day, a week, a month or a year, % up and its outages.
 - Every check's latest results as bars, one per check like Uptime Kuma's (yellow = failed, retries left).
-- A Logs section that downloads the system logs the machines sent in, and Home Watch's own: tick All or some machines,
-  pick today, 3, 7, 14 days or everything kept, and get one `.log` back, or a `.zip` with one file per machine.
+- Home Watch's own log to download: today, 3, 7, 30 days or everything kept.
 - A notice at most once a day per problem; a problem that clears can alert again if it comes back.
-- A machine that stops reporting (6 hours by default) is a problem too.
-- The add-on reports on itself: space, how much its card writes, and the kernel's SD card errors since boot.
 - A **Checks** screen to add, change, reorder and remove service checks without a restart: ping, TCP port, HTTP, DNS, a
   dynamic-DNS name still matching your public IP, "one of my machines reported lately" (and, given its address, still on
   the network), a note a reporter sends, and push checks (see below). The list is still a plain JSON file if you prefer
   to edit it by hand.
-- A **Machines** screen to name the machines, put them in the order the page shows, give one its own alert limits, and
-  forget one (with its stored data), all without editing a file or restarting.
-
-Everything is kept in `/share/home-watch` as plain files: a CSV history per machine (one row every 5 minutes, 12 months
-kept), the check list, the settings, and a log.
+Everything is kept in `/share/home-watch` as plain files: each check's history (12
+months kept), the check list, the settings, and a log.
 
 ## Install
 
@@ -58,30 +52,20 @@ a zone:
 Until then notices still appear in Home Assistant but no phone gets them. Delete the file to end the quiet early; a
 missing file, text that is not a time, or a time with no zone all mean not quiet.
 
-`silent_hours` (6 by default) is how long a machine may stay quiet before that counts as a problem.
-
-`hub_report` (on by default) is the hub's own report on the machine it runs on. Turn it off when that machine runs a
-reporter of its own (`reporters/homewatch.sh` or another one sending the same report); keep the same machine id to keep
-its history.
-
-**`/share/home-watch/settings.json`** is where your own names and numbers go. The page's **Machines** screen (below)
-writes it for you; every key is optional, so a missing file is normal, and editing it by hand and restarting still works.
+**`/share/home-watch/settings.json`** is where your own names go. Every
+key is optional, so a missing file is normal; restart the add-on after editing it.
 
 ```json
 {
-  "machines": {"pc": "Workstation", "nas": "NAS", "router": "Router"},
-  "limits": {"router": {"temp": 95, "cpu_busy": 40}, "nas": {"disk_used_pct": 85}},
-  "log_senders": {"192.168.1.1": "router"},
+  "problems": "/share/problems",
+  "machines_url": "http://192.168.1.10:8774/api/health",
   "allowed_networks": ["192.168.1.", "127."]
 }
 ```
 
-- `machines` is the order the page shows them in, with the names it shows them by.
-- `limits` gives one machine its own `temp`, `mem`, `disk_used_pct`, `cpu_busy`, `drive_temp` (70 C for 15 minutes) or
-  `drive_wear` (70% of its life used) instead of the generic number.
-- `log_senders` says which IP belongs to which machine, for the system-log trail (machines send their syslog to UDP
-  5514).
-- `allowed_networks` lists the address prefixes allowed to post reports and open the page. Push checks don't use it:
+- `problems` is the folder your other programs write their problems in (see "Problems from other programs").
+- `machines_url` is where the machine and note checks get the machines from (see "Machine and note checks").
+- `allowed_networks` lists the address prefixes allowed to open the page. Push checks don't use it:
   their code is the password, so a job can report from any address, other add-ons included.
 
 **`/share/home-watch/monitors.json`** is the service check list. The page's **Checks** screen (below) is the main way
@@ -107,20 +91,20 @@ it; the add-on also moves history and push codes that were kept under the old na
 nothing. Two checks with the same `id` is an error: the second one is logged and skipped.
 
 `every` is seconds between runs; `retries` is how many failures in a row make it down. `"off_ok": true` shows a device
-that is simply switched off as grey "off" instead of down. `"machine": "nas"` puts the check on that machine's page.
+that is simply switched off as grey "off" instead of down. 
 
-A `machine` check watches one of Home Watch's own machines: it is down when that machine has not reported for `quiet`
+A `machine` check watches a machine `machines_url` knows: it is down when that machine has not reported for `quiet`
 seconds (900 by default) or has a problem in its report. Give it a `host` (the machine's address) and it also pings
 that address every round, the way a `ping` check does, so one check covers both questions: is it on the network, and is
 its reporter still sending. It is then down with `Not on the network` when the address does not answer, and down with
 `On the network, but its reporter stopped sending` when the address answers but the report is stale. Its response time
 is the ping time. Without `host` the check only watches the reports.
 
-A `note` check watches a note one of Home Watch's own machines sends in its report: `label` names the note exactly,
+A `note` check watches a note a machine sends in its report: `label` names the note exactly,
 and `good_text` and/or `bad_text` are plain text matched anywhere in it, ignoring case. It is up when the note is there
 and holds the good text (if set) and not the bad text (if set); `bad_text` is checked first, so "not answering" can be
 down while "answering" is up. The detail quotes the note's text. A note check is down when its machine has not
-reported for the machine check's default quiet time (900 s), and it puts itself on that machine's page.
+reported for the machine check's default quiet time (900 s).
 
 An `http` check counts any 200-299 answer as up; add `"expect": 204` (or another code) to require exactly that status.
 `"heal": true` with an `"app"` makes the check a candidate for self-heal: Home Assistant runs
@@ -145,35 +129,43 @@ Open **Checks** on the page (the button at the top right of the overview). It is
 - for a note check, the same picker of reported machines, the note's exact label (suggested from that machine's current
   notes once it is picked), and the good or bad text to look for. It is green only when the machine has reported lately
   and its note says the right thing;
-- a short "Make your own reporter" panel with the `/report` URL and the JSON it accepts.
 
 Changing checks is only allowed from Home Assistant's panel (the sidebar), because that is signed in. Opening the page
 on port 8790 still shows everything, but refuses a change. Saving writes `monitors.json` at once and the running checks
 pick it up without a restart; the hidden `id` of an edited check is kept, and a new check gets a new one that is never
 reused.
 
-## The Machines screen
+## Problems from other programs
 
-Open **Machines** on the page (next to **Checks**). It lists every machine that has reported and every one
-`settings.json` lists, in the order the page shows:
+Any program on the same machine can raise an alert by adding lines to a file of its own in the `problems` folder,
+`<program>.jsonl`, one JSON object per line, one line per change:
 
-- move a machine up or down, or edit it to change the name the page calls it and its own `temp`, `mem`,
-  `disk_used_pct`, `cpu_busy`, `drive_temp` or `drive_wear` limit. A blank limit means the generic one, shown under the field;
-- forget a machine: it asks first, then drops its stored history, programs and logs and its entry in `settings.json`.
-  A machine that keeps reporting shows up again, with no history;
-- saving writes `settings.json` at once (every other key in it is kept), so the page and the alerts use the new name
-  and numbers without a restart.
+```
+{"t": 1797730850, "part": "backups", "key": "nas-full", "state": "problem", "name": "NAS", "msg": "Disk is 93% full"}
+{"t": 1797734450, "part": "backups", "key": "nas-full", "state": "cleared"}
+{"t": 1797734450, "part": "radios", "key": "zigbee", "state": "hold", "msg": "The USB stick is unplugged"}
+```
 
-Like the Checks screen, changing machines is only allowed through Home Assistant's panel; port 8790 shows the list but
-refuses a change.
+`key` names the problem; a `cleared` line with the same `key` ends it. `name` is the notice's title and `msg` its text. A
+`hold` line asks self-heal to leave the app called `key` alone for 15 minutes. Home Watch reads the files every minute,
+shows what is open and sends one notice a day per problem.
+
+## Machine and note checks
+
+These need a program that collects the machines' reports. `machines_url` is its address, answering with
+
+```json
+{"machines": {"nas": {"name": "NAS", "last": 1797730850, "problems": {}, "notes": {"Backup": "finished 02:10"}}}}
+```
+
+`last` is when the machine last reported, in seconds since 1970. Without `machines_url` every other check still works.
 
 ## Reporters
 
-Nothing needs installing on the Home Assistant machine: the add-on reports on it by itself. Other machines send their
-report to port 8790 (`http://<your-home-assistant>:8790/report`). They only send raw counters; Home Watch works out the
-amounts.
+These send a machine's raw counters as JSON every 5 minutes to a program of yours that takes them at `/report`. Since
+0.27.0 that is no longer Home Watch itself. In the examples, `homeassistant.local:8790` stands for that program's address.
 
-A report can also carry `notes`, short `{label: text}` lines the machine wants shown on its page (a backup's last run,
+A report can also carry `notes`, short `{label: text}` lines for whoever shows the machine (a backup's last run,
 say). They are information only, never a problem or an alert, and each report replaces them.
 
 ### Windows: `reporters/pc.ps1`
@@ -190,7 +182,7 @@ as a normal user those two numbers stay empty and everything else still works. I
 the script if you want another name. It also does the PC's own drive checks: drive health, any drive under 10% free,
 disk errors in Windows' log and errors the drive itself couldn't correct. Each report also says which programs wrote
 the most since the last one (top 10 over 1 MB, from each process's bytes written; it keeps a small snapshot,
-`writers.txt`, next to `checks.json`): the PC's page shows the day's top writers, an alert for a day of heavy writing names
+`writers.txt`, next to `checks.json`): the receiving program can show the day's top writers, an alert for a day of heavy writing names
 them, and a program that keeps writing far more than usual gets an alert of its own.
 
 To count programs that ended between two reports too, such as compilers, the script keeps a small Windows trace running,
@@ -284,20 +276,15 @@ carries the code, not the name, so renaming the check does not change it, and th
 
 - Home Assistant OS or Home Assistant Supervised: Home Watch is an add-on, and it keeps its files in the `share` folder.
   Home Assistant Container has no add-ons.
-- The Supervisor `manager` role, which is what lets it ask the Supervisor for the host's kernel log. That log is how it
-  notices SD and eMMC card errors on the machine it runs on, which is the trouble a worn-out card shows first.
-- Host networking, so the other machines can reach port 8790. Only the private address ranges may post reports or open
-  the page by default (`allowed_networks` in `settings.json`); a push check's call is let in by its code instead.
+- Host networking, so other devices can reach port 8790. Only the private address ranges may open the page by default (`allowed_networks` in `settings.json`); a push check's call is let in by its code instead.
 - No internet access of its own. It only makes the connections your checks ask for, and leaves its notices in Home
   Assistant.
 
 ## Credit
 
-The reporters send raw counters and the hub works out amounts from the change between two reports, the way
-[Beszel](https://github.com/henrygd/beszel) (MIT) does; CPU time comes from busy/idle ticks, also Beszel's way. The check
+The reporters send raw counters, the way [Beszel](https://github.com/henrygd/beszel) (MIT) does. The check
 types, their retry rules, the strip, uptime and outage figures, and the push URL shape follow
-[Uptime Kuma](https://github.com/louislam/uptime-kuma) (MIT). Netdata, Glances and Scrutiny were read for ideas only, no
-code. Details are at the top of `addon/watch.py`.
+[Uptime Kuma](https://github.com/louislam/uptime-kuma) (MIT). Details are at the top of `addon/watch.py`.
 
 ## Licence
 

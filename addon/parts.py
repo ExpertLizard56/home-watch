@@ -17,9 +17,9 @@ import json
 import os
 import urllib.request
 
-import history
+from services import DATA
 
-STATE_FILE = f'{history.DATA}/parts.json'
+STATE_FILE = f'{DATA}/parts.json'
 TIMEOUT = 20
 
 watched = []  # [{"name", "url"}], from settings.json's part_health
