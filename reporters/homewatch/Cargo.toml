@@ -6,7 +6,7 @@ description = "Home Watch's reporters in one program: Linux machines (homewatch 
 license = "MIT"
 publish = false
 
-# Its own workspace: Pi Tools' backstage and the Android apps use it by path.
+# Its own workspace: Backstage's backstage and the Android apps use it by path.
 [workspace]
 
 [target.'cfg(windows)'.dependencies]
