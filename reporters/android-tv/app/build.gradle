@@ -50,6 +50,10 @@ android {
     // The unit tests (app/src/test) are plain Java: no Android is started for them.
 }
 
+// gradle.lockfile lists the outside code in the app, to check it for known holes. After changing a dependency:
+// ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --write-locks
+configurations.matching { it.name == 'releaseRuntimeClasspath' }.configureEach { resolutionStrategy.activateDependencyLocking() }
+
 dependencies {
     // ADB client: the box's own ADB (SelfAdb), for the CPU, the temperature and the network in deep sleep.
     implementation('dev.mobile:dadb:1.2.7') {
