@@ -11,8 +11,7 @@ add-on that used to live here is retired (tag `addon-0.27.1` is its last code).
   Router Tools' homewatch is this crate plus its vpn-sites check through the `Extra` callback), `windows.rs` the PC
   (`homewatch pc`, also `backstage report pc` in Backstage), `android.rs` + `jni.rs` the apps' core (`Core.report`: raw
   readings, the last process snapshot, /proc/meminfo and tab-separated facts in; "JSON\nsnapshot" out).
-  `android.gradle` builds it into each app (cargo rustc cdylib with the NDK, `-Pabis`). `pc.ps1` is only a shim to
-  `homewatch.exe pc` until the PC's task is pointed at the exe. And
+  `android.gradle` builds it into each app (cargo rustc cdylib with the NDK, `-Pabis`). And
   `android-tv/`, Home Watch Reporter, the app for TV boxes (Gradle, Java, no AndroidX; package `io.github.expertlizard56.homewatch.tv`).
   `Report.build` gathers and `Core.report` (Rust) builds the JSON: `Report.COMMAND` (CPU ticks, load, temperature, whole-drive bytes
   read/written, every process's CPU time; the core parses it and works out the busiest programs from `procs.snap` in
